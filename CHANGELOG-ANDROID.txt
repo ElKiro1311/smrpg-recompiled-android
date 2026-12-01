@@ -6,6 +6,23 @@ this version (tools/android/apk.sh: versionName; versionCode = x*10000 + y*100 +
 Base: the Windows port 0.48.0-beta (https://github.com/ElKiro1311/smrpg-recompiled; CHANGELOG.txt has its history up to
 there).
 
+Unreleased — the minigames and the world map at the console's speed above 60 FPS
+  1. Minigames and the world map at 60 frames per second while they last (the Windows 0.55.1, 0.55.2 and 0.56.2):
+     several minigames count frames instead of reading Unity's time - no method of the Midas River ride and its
+     waterfall, the Yoshi race's Yoshi, the barrel games or parts of Booster Hill reads it, and the world map walks
+     Mario between its points by counting frames - so above 60 FPS they ran too fast. While MiniGameController.Instance
+     is set (a minigame, or the world map), the vsync now ticks at 60 Hz, as in a battle (runtime/hle/minigame_rate.c,
+     read once per frame from a replacement of BattleManager.late_update in tools/game_overrides.c); Lossless Scaling's
+     frame generation also stops while one lasts if 60 real frames don't fit, as in battle. The beetle minigame
+     (BakuretuKabutomusi_GameMain), a MonoBehaviour of its own, counts too, while its GamePlaying is set and its object
+     is alive. An Instance nothing has updated for 30 s releases the 60 Hz. LARECOMP_MINIGAME_60=0 turns it off;
+     LARECOMP_MINIGAME_TEST creates a minigame for tests and LARECOMP_LOG_DT=1 logs Unity's deltaTime against the real
+     frame time.
+  2. The battles already ticked the vsync at 60 Hz while they last (the whole game runs at the vsync's pace, so there
+     is no pacing of its own to fix: hle/battle_rate.c): checked against the Windows 0.56.2, nothing to change here,
+     and its switches (LARECOMP_BATTLE_60, LARECOMP_BATTLE_CLOCK60) don't apply to this port.
+  3. The game's code (lasgame.so) has to be built again: tools/game_overrides.c is part of it.
+
 0.10.0-alpha (2026-11-23) — everything in English, and the menu in English and Spanish
   1. The repository is now in English: code comments, log messages, scripts, file names and documents. The README is also in
      Spanish (README.es.md). Version suffixes are -alpha / -beta from here on (they were -alfa).

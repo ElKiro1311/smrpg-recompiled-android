@@ -377,3 +377,145 @@ void f_7001cd0500(Cpu *c) {
     }
     c->x[30] = ret;
 }
+
+// ---------------------------------------------------------------- minigames at 60 FPS (runtime/hle/minigame_rate.c)
+// MiniGameController.Instance (its static fields +0x0), set while a minigame runs: MiniGameController.
+// ProcessScriptCommand (main 0x70020ab650) stores what MiniGameInitializer.CreateInstance made for the type (0-1 the
+// Midas River waterfall, 10-11 its raft ride, 60-100 Booster Hill, 350 the quiz, ...) and clears it after Terminate.
+// Its class through the TypeInfo variable at 0x7003a648a8, as that function reads it - only once its metadata is set
+// up (its flag at 0x7003cb9139, or UpdateController's at 0x7003cb913a: before that the variable holds a token, and no
+// minigame has run). LARECOMP_MINIGAME_TEST="<frame>:<type>,<frame>" (tests): at the first frame (Time.frameCount)
+// ProcessScriptCommand(type, 0) creates that minigame (nothing runs it: the field script's cmd_update_mini_game is
+// what calls its Update), and at the second its Instance is cleared, as the end does after Terminate.
+extern void rt_minigame_note(uint64_t inst, const char *cls);
+extern void rt_minigame_update(void);
+void f_70017a4990(Cpu *c);  // Time.get_frameCount
+void f_70020ab650(Cpu *c);  // MiniGameController.ProcessScriptCommand(int type, int subType)
+void f_70020abcf0(Cpu *c);  // MiniGameController.UpdateController
+
+// main 0x7001afc430 = ScriptCommandClass.cmd_update_mini_game: the field script's command that runs the minigame's
+// Update, once per frame while it lasts. The same as the original (UpdateController with x0 = 0); it also tells the
+// minigame pacing that the minigame is being updated (its safety net: runtime/hle/minigame_rate.c).
+void f_7001afc430(Cpu *c) {
+    rt_minigame_update();
+    c->x[0] = 0;
+    f_70020abcf0(c);
+}
+static void minigame_tick(Cpu *c) {
+    static int test = -1, t_start, t_type, t_end;
+    if (test < 0) {
+        const char *v = getenv("LARECOMP_MINIGAME_TEST");
+        test = v && sscanf(v, "%d:%d,%d", &t_start, &t_type, &t_end) == 3;
+    }
+    if (test) {
+        c->x[0] = 0, c->x[30] = GADDR(0x7001cd94c0ull);
+        f_70017a4990(c);  // (Time.frameCount)
+        int frame = (int32_t)c->x[0];
+        if (frame == t_start) {
+            c->x[0] = (uint32_t)t_type, c->x[1] = 0, c->x[30] = GADDR(0x7001cd94c0ull);
+            f_70020ab650(c);
+        }
+        if (frame == t_end && ((LD8(GADDR(0x7003cb9139ull)) | LD8(GADDR(0x7003cb913aull))) & 1)) {
+            uint64_t k = LD64(LD64(GADDR(0x7003a648a8ull))), st = k ? LD64(k + 0xb8) : 0;
+            if (st) ST64(st, 0);
+        }
+    }
+    // (the field's own time step: FieldSystem.SetDeltaTime, main 0x7001b2d300, sets its statics' deltaTime (+0x0) and
+    // frame step (+0x4) by its mode (+0x14): 0 Unity's deltaTime and x60, 1 a fixed 1/60 and 1, 2 a fixed 1/30 and 2 -
+    // logged when it changes; its TypeInfo variable at 0x7003a579d8, set up once that function's flag at 0x7003cb65bc
+    // is)
+    if (LD8(GADDR(0x7003cb65bcull)) & 1) {
+        static int last_mode = -1;
+        uint64_t fk = LD64(LD64(GADDR(0x7003a579d8ull))), fst = fk ? LD64(fk + 0xb8) : 0;
+        int mode = fst ? (int)LD32(fst + 0x14) : -1;
+        if (mode != last_mode) {
+            fprintf(stderr, "[field] time step mode %d (%s)\n", mode,
+                    mode == 0 ? "Unity's deltaTime" : mode == 1 ? "a fixed 1/60" : mode == 2 ? "a fixed 1/30" : "?");
+            last_mode = mode;
+        }
+    }
+    uint64_t inst = 0;
+    if ((LD8(GADDR(0x7003cb9139ull)) | LD8(GADDR(0x7003cb913aull))) & 1) {  // (else no minigame so far)
+        uint64_t var = LD64(GADDR(0x7003a648a8ull)), k = var ? LD64(var) : 0, st = k ? LD64(k + 0xb8) : 0;
+        inst = st ? LD64(st) : 0;
+    }
+    // The beetle minigame (BakuretuKabutomusi_GameMain, a MonoBehaviour of its own, not a MiniGameController: none of
+    // its controllers reads the time either - shellgeneCnt, heartgeneCnt, GameOverWaitCnt count frames): its statics'
+    // GamePlaying (+0x8) is set by init and cleared at the end (<GameEnd>, which also unlocks the field's player);
+    // Instance (+0x0), set by Start, stays. Counted while GamePlaying and its object alive (the wrapper's native
+    // pointer, +0x10). Its TypeInfo variable at 0x7003a5c8e0 is set up once Start has run (its flag at 0x7003cb5919).
+    // Not reached in the tests (the saves used are before it).
+    if (!inst && (LD8(GADDR(0x7003cb5919ull)) & 1)) {
+        uint64_t bk = LD64(LD64(GADDR(0x7003a5c8e0ull))), bst = bk && LD32(bk + 0xe0) ? LD64(bk + 0xb8) : 0;
+        uint64_t bi = bst && (LD8(bst + 0x8) & 1) ? LD64(bst) : 0;
+        if (bi && LD64(bi + 0x10)) inst = bi, rt_minigame_update();  // (it updates itself every frame: no script)
+    }
+    uint64_t ik = inst ? LD64(inst) : 0, n = ik ? LD64(ik + 0x10) : 0;
+    rt_minigame_note(inst, n ? (const char *)(uintptr_t)n : NULL);
+}
+
+// LARECOMP_LOG_DT=1 (tests): once a second, Unity's Time.deltaTime and unscaledDeltaTime averaged over the frames since
+// the previous line, against the real time per frame (plat_now_ns), to check the game's clock at any FPS limit.
+extern uint64_t plat_now_ns(void);
+void f_70017a4780(Cpu *c);  // Time.get_deltaTime
+void f_70017a4800(Cpu *c);  // Time.get_unscaledDeltaTime
+static void dt_tick(Cpu *c) {
+    static int on = -1;
+    static uint64_t t0;
+    static double sum_dt, sum_udt;
+    static int n;
+    if (on < 0) on = getenv("LARECOMP_LOG_DT") && atoi(getenv("LARECOMP_LOG_DT")) != 0;
+    if (!on) return;
+    c->x[0] = 0, c->x[30] = GADDR(0x7001cd94c0ull);
+    f_70017a4780(c);
+    sum_dt += sreg(c, 0);
+    c->x[0] = 0, c->x[30] = GADDR(0x7001cd94c0ull);
+    f_70017a4800(c);
+    sum_udt += sreg(c, 0);
+    n++;
+    uint64_t now = plat_now_ns();
+    if (!t0) t0 = now;
+    if (now - t0 >= 1000000000ull) {
+        fprintf(stderr, "[dt] %d frames in %.3f s: real %.3f ms a frame, deltaTime %.3f ms, unscaledDeltaTime "
+                "%.3f ms\n", n, (now - t0) / 1e9, (now - t0) / 1e6 / n, sum_dt * 1000 / n, sum_udt * 1000 / n);
+        t0 = now, n = 0, sum_dt = sum_udt = 0;
+    }
+}
+
+// main 0x7001cd94c0 = BattleManager.late_update (static; once per drawn frame from GameMain.LateUpdate): the same as
+// the original (the metadata of its two classes the first time, their static constructors, and if _instance != null,
+// late_update_common), and then the minigame pacing reads MiniGameController.Instance once per frame (minigame_tick).
+void f_7001cd9590(Cpu *c);  // BattleManager.late_update_common
+void f_700179afe0(Cpu *c);  // UnityEngine.Object.op_Inequality
+void f_7001cd94c0(Cpu *c) {
+    uint64_t ret = c->x[30];
+    minigame_tick(c);
+    dt_tick(c);
+    if (!(LD8(GADDR(0x7003cb7056ull)) & 1)) {  // (the original's metadata, the first time: BattleManager, UnityEngine.Object)
+        c->x[0] = LD64(GADDR(0x7003a57e48ull)), c->x[30] = GADDR(0x7001cd94f0ull);
+        f_70000c4150(c);
+        c->x[0] = LD64(GADDR(0x7003a477b8ull)), c->x[30] = GADDR(0x7001cd94fcull);
+        f_70000c4150(c);
+        ST8(GADDR(0x7003cb7056ull), 1);
+    }
+    uint64_t bm_var = LD64(GADDR(0x7003a57e48ull)), obj_var = LD64(GADDR(0x7003a477b8ull));
+    uint64_t k = LD64(bm_var);
+    if (!LD32(k + 0xe0)) {  // (BattleManager's static constructor)
+        c->x[0] = k, c->x[30] = GADDR(0x7001cd951cull);
+        f_70000c4330(c);
+        k = LD64(bm_var);
+    }
+    uint64_t inst = LD64(LD64(k + 0xb8) + 0x10);
+    uint64_t ok = LD64(obj_var);
+    if (!LD32(ok + 0xe0)) {  // (UnityEngine.Object's)
+        c->x[0] = ok, c->x[30] = GADDR(0x7001cd9538ull);
+        f_70000c4330(c);
+    }
+    c->x[0] = inst, c->x[1] = 0, c->x[2] = 0, c->x[30] = GADDR(0x7001cd9548ull);
+    f_700179afe0(c);  // (_instance != null)
+    if (c->x[0] & 1) {
+        c->x[0] = inst, c->x[30] = ret;
+        f_7001cd9590(c);
+    }
+    c->x[30] = ret;
+}

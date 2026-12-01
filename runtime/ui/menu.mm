@@ -1177,8 +1177,9 @@ static void tab_display_smrpg(void) {
         if (opt_choice("FPS limit", &fi, fl, 7, 1, with_impact(IM_FPS,
                        "How many frames per second the game draws: 60 is what the console does. Higher is smoother. "
                        "Battles always run at 60, as on the console: their logic advances one step per frame, and "
-                       "going faster would throw timed hits, sound and animations out of step. With frame "
-                       "generation, 120 on screen."), false))
+                       "going faster would throw timed hits, sound and animations out of step. Minigames and the "
+                       "world map run at 60 while they last (they count frames). With frame generation, 120 on "
+                       "screen."), false))
             g_settings.fps_limit = flv[fi];
     }
 #ifdef __ANDROID__

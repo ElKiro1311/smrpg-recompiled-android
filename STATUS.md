@@ -101,8 +101,10 @@ tested and what is known about the game.
   the net: `SMRPG_BUILD_TEST_FAIL=<chunk>:1` (access to 0) or `:2` (stack).
 - Above 60 FPS: in gameplay the game is time-based (movement runs the same at 240 as at 60). Battles are not: their
   logic (BattleManager.update_common) takes one 1/60 s step per frame and at 240 FPS it ran four times faster than their
-  animations and sound; since 0.46.0 the vsync ticks at 60 Hz while a battle lasts. Scripted input (`LARECOMP_INPUT`)
-  goes by frames: at 240 FPS its numbers have to be multiplied by 4 (not in battle).
+  animations and sound; since 0.46.0 the vsync ticks at 60 Hz while a battle lasts, and the minigames and the world map
+  hold it there too while they last (several of them count frames: `runtime/hle/minigame_rate.c`). Scripted input
+  (`LARECOMP_INPUT`) goes by frames: at 240 FPS its numbers have to be multiplied by 4 (not in battle, nor in a
+  minigame).
 - IL2CPP names (classes, methods and their addresses in main): Il2CppDumper 6.7.46 on `extracted/exefs/main` and
   `romfs/Data/Managed/Metadata/global-metadata.dat` (with `DOTNET_ROLL_FORWARD=Major` on .NET 8).
 - Pending:

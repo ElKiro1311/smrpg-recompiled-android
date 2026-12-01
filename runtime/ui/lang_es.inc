@@ -553,10 +553,12 @@
  "Automático (el del sistema)"},
 {"How many frames per second the game draws: 60 is what the console does. Higher is smoother. Battles always run at "
  "60, as on the console: their logic advances one step per frame, and going faster would throw timed hits, sound and "
- "animations out of step. With frame generation, 120 on screen.",
+ "animations out of step. Minigames and the world map run at 60 while they last (they count frames). With frame "
+ "generation, 120 on screen.",
  "Cuántas imágenes por segundo dibuja el juego: 60 es lo de la consola. Más alto, más fluido. Los combates van "
  "siempre a 60, como en la consola: su lógica avanza un paso por imagen, y más rápido desfasaría los golpes a "
- "tiempo, el sonido y las animaciones. Con la generación de fotogramas, 120 en pantalla."},
+ "tiempo, el sonido y las animaciones. Los minijuegos y el mapa del mundo van a 60 mientras duran (cuentan "
+ "fotogramas). Con la generación de fotogramas, 120 en pantalla."},
 {"The game's (smooth)",
  "La del juego (suave)"},
 {"The system's (less latency)",
