@@ -55,6 +55,8 @@ typedef struct {
     int supersample;     // (SMRPG) 1 (off), 2, 4, 8, 16: drawn at sqrt(N) times the lines and downscaled to the window
     int sharpness;       // (SMRPG) 0 (off) .. 10: AMD RCAS at the final resolution (with FSR 1, 0 = its default)
     int aniso;           // (SMRPG) forced anisotropic filtering: 0 = the game's own, 2, 4, 8, 16
+    int shadows;         // (SMRPG) the size of the sun's shadow map, in pixels: 0 = the game's own (2048), 4096, 8192
+                         // (tools/game_overrides.c shadow_tick)
     int fps_limit;       // (SMRPG) frames per second: the pace of the vsync Unity waits for (60 = the console)
     bool match_refresh;  // (SMRPG Android) the screen refresh rate, matching the game's pace (60 Hz at 60 fps:
                          // smoother); otherwise, the system's (120 Hz on the Thor: less latency). vulkan/vk_pacing.c
@@ -80,6 +82,8 @@ typedef struct {
     bool reverb;         // room reverb effect
     bool movie_audio;
     bool show_fps;
+    bool battles_above_60;  // (SMRPG) battles above 60 (experimental: hle/battle_rate.c), at battle_fps_limit
+    int battle_fps_limit;   // (SMRPG) with battles_above_60: the vsync in battle, 120, 180 or 240 (a multiple of 60)
     bool dpad_move;      // the d-pad (and arrow keys) move Link like the stick
     bool rumble;         // controller vibration from the game (runtime/hle/input.c)
     int rumble_strength; // its intensity, percent (25 / 50 / 75 / 100)

@@ -23,8 +23,8 @@ battles, saving and loading, in everything tested so far. It needs **Android 13 
 Vulkan 1.3**; other GPUs are untested.
 
 What it has: internal resolutions from 720p up, Snapdragon GSR 1 and GSR 2 and AMD FSR 1 upscaling, Lossless Scaling
-frame generation (with **your** copy of it), HD textures, button remapping, background pause, and menus in English and
-Spanish. What changed in each version: [`CHANGELOG-ANDROID.txt`](CHANGELOG-ANDROID.txt).
+frame generation (with **your** copy of it), sharper shadows, battles above 60 FPS (experimental), HD textures, button
+remapping, background pause, and menus in English and Spanish. What changed in each version: [`CHANGELOG-ANDROID.txt`](CHANGELOG-ANDROID.txt).
 
 ## Installing
 

@@ -33,6 +33,8 @@ Settings g_settings = {
     .controller_light = true,
     .menu_confirm = MENU_CONFIRM_CONTROLLER,
     .show_fps = false,
+    .battles_above_60 = false,
+    .battle_fps_limit = 120,
     .inv_keys = true,
     .tracker = true,
     .tracker_filters = -1,
@@ -45,7 +47,15 @@ Settings g_settings = {
     .res_auto = true,
     .supersample = 1,  // (SMRPG: no supersampling, no extra sharpness; 16x anisotropic: cheap, and sharper at an angle)
     .sharpness = 0,
+    .antialias = AA_SMAA,  // (SMRPG: off left jagged edges at the display's resolution, seen on a 1920x1200 laptop;
+                           // SMAA costs next to nothing: 3.25 ms a frame against 3.26 without, RX 9070 XT at 2160p.
+                           // Android: the AYN Thor holds 60 fps at 1080p with it, its GPU at 87% at 680 MHz, 0.7.5)
     .aniso = 16,
+    .shadows = 4096,  // (SMRPG: the game's 2048 left Mario's battle shadow a blurred blob; 4096 costs 0.03 ms a frame
+                      // on an RX 9070 XT and up to ~50 MB of video memory and as much RAM, 8192 0.11 ms and ~250 MB.
+                      // Android, the AYN Thor at 1080p in the same battle at 60 fps: the GPU's median time per frame
+                      // +0.13 ms with 4096 (+0.02 ms in the field) and +0.17 ms with 8192 (the GPU at 615 MHz), and
+                      // with 4096 the shadows' edges half as wide, 2.0 -> 1.0 pixels; 8192 no sharper; 0.11.0-alpha)
     .fps_limit = 60,
     .match_refresh = true,  // (SMRPG Android: at 60 fps, the screen at 60 Hz; vulkan/vk_pacing.c)
     .shader_wait = 2,
@@ -138,12 +148,15 @@ const char *settings_language_name(void) {
 }
 
 int settings_aniso(void) { return g_settings.aniso; }  // (SMRPG: the renderer, textures.c vk_sampler)
+int settings_shadows(void) { return g_settings.shadows; }  // (SMRPG: tools/game_overrides.c shadow_tick)
 int settings_tex_detail(void) { return g_settings.tex_detail; }
 int settings_shader_wait(void) { return g_settings.shader_wait; }
 int settings_tex_pack(void) { return g_settings.tex_pack; }  // (SMRPG: vulkan/texpack.c)
 int settings_fsr_version(void) { return g_settings.fsr_version; }  // (SMRPG: vulkan/vk_fsr.cpp)
 int settings_tex_dump(void) { return g_settings.tex_dump; }
 int settings_fps_limit(void) { return g_settings.fps_limit; }  // (SMRPG: the vsync thread, hle/vi.c)
+int settings_battles_above_60(void) { return g_settings.battles_above_60; }  // (SMRPG: hle/battle_rate.c)
+int settings_battle_fps_limit(void) { return g_settings.battle_fps_limit; }  // (SMRPG: hle/battle_rate.c)
 
 int g_default_upscaler = UPSCALE_SHARP;
 int g_default_res_mode = RES_MATCH;
@@ -195,11 +208,12 @@ void settings_reset_video(void) {
     s->upscaler = g_default_upscaler, s->antialias = d->antialias, s->supersample = d->supersample;
     s->sharpness = d->sharpness, s->aniso = d->aniso, s->fps_limit = d->fps_limit, s->tex_detail = d->tex_detail;
     s->match_refresh = d->match_refresh;
+    s->shadows = d->shadows;
     s->shader_wait = d->shader_wait, s->fsr_mode = d->fsr_mode, s->fsr_version = d->fsr_version;
     s->framegen = d->framegen, s->fg_version = d->fg_version, s->tex_pack = d->tex_pack, s->tex_dump = d->tex_dump;
     s->lsfg = d->lsfg, s->lsfg_flow = d->lsfg_flow, s->lsfg_perf = d->lsfg_perf;
     s->hdr = d->hdr, s->hdr_paper = d->hdr_paper, s->hdr_peak = d->hdr_peak, s->hdr_boost = d->hdr_boost;
-    s->show_fps = d->show_fps;
+    s->show_fps = d->show_fps, s->battles_above_60 = d->battles_above_60, s->battle_fps_limit = d->battle_fps_limit;
     s->true_black = d->true_black, s->movie_fit = d->movie_fit;
 }
 void settings_reset_audio(void) {
@@ -242,6 +256,11 @@ static void settings_load_file(void) {
         else if (!strcmp(key, "reverb")) g_settings.reverb = atoi(val) != 0;
         else if (!strcmp(key, "movie_audio")) g_settings.movie_audio = atoi(val) != 0;
         else if (!strcmp(key, "show_fps")) g_settings.show_fps = atoi(val) != 0;
+        else if (!strcmp(key, "battles_above_60")) g_settings.battles_above_60 = atoi(val) != 0;
+        else if (!strcmp(key, "battle_fps_limit")) {  // (SMRPG) a multiple of 60: every logic step, the same frames
+            int n = atoi(val);
+            g_settings.battle_fps_limit = n >= 240 ? 240 : n >= 180 ? 180 : 120;
+        }
         else if (!strcmp(key, "resolution")) {  // (auto: never chosen, the GPU's default)
             int n = atoi(val);
             g_settings.res_auto = !strcmp(val, "auto");
@@ -260,7 +279,13 @@ static void settings_load_file(void) {
             g_settings.supersample = n >= 16 ? 16 : n >= 8 ? 8 : n >= 4 ? 4 : n >= 2 ? 2 : 1;
         }
         else if (!strcmp(key, "sharpness")) { int n = atoi(val); g_settings.sharpness = n < 0 ? 0 : n > 10 ? 10 : n; }
-        else if (!strcmp(key, "fps_limit")) { int n = atoi(val); g_settings.fps_limit = n < 30 ? 30 : n > 240 ? 240 : n; }
+        else if (!strcmp(key, "fps_limit")) {
+            // (SMRPG Android) any value from 30 to 240, as before: the menu's 144 and 165 are phones' screens, which
+            // vk_pacing.c asks for the game's rate (the Windows port rounds to 30, 60, 90, 120, 150, 180 or 240, for
+            // monitors with variable refresh). Battles have their own: 60, or battle_fps_limit.
+            int n = atoi(val);
+            g_settings.fps_limit = n < 30 ? 30 : n > 240 ? 240 : n;
+        }
         else if (!strcmp(key, "match_refresh")) g_settings.match_refresh = atoi(val) != 0;
         else if (!strcmp(key, "tex_detail")) { int n = atoi(val); g_settings.tex_detail = n < 0 ? 0 : n > 2 ? 2 : n; }
         else if (!strcmp(key, "shader_wait")) { int n = atoi(val); g_settings.shader_wait = n < 0 || n > 2 ? 2 : n; }
@@ -291,6 +316,10 @@ static void settings_load_file(void) {
         else if (!strcmp(key, "aniso")) {  // (SMRPG) 0 = the game's own
             int n = atoi(val);
             g_settings.aniso = n >= 16 ? 16 : n >= 8 ? 8 : n >= 4 ? 4 : n >= 2 ? 2 : 0;
+        }
+        else if (!strcmp(key, "shadows")) {  // (SMRPG) 0 (or 2048) = the game's own
+            int n = atoi(val);
+            g_settings.shadows = n >= 8192 ? 8192 : n >= 4096 ? 4096 : 0;
         }
         else if (!strcmp(key, "upscaler")) {  // (metalfx / fsr1: this OS's; auto: never chosen, the GPU's default)
             g_settings.upscaler_auto = !strcmp(val, "auto");
@@ -387,6 +416,8 @@ void settings_save(void) {
     fprintf(f, "reverb = %d\n", g_settings.reverb);
     fprintf(f, "movie_audio = %d\n", g_settings.movie_audio);
     fprintf(f, "show_fps = %d\n", g_settings.show_fps);
+    fprintf(f, "battles_above_60 = %d\n", g_settings.battles_above_60);
+    fprintf(f, "battle_fps_limit = %d\n", g_settings.battle_fps_limit);
     fprintf(f, "upscaler = %s\n", g_settings.upscaler_auto ? "auto" : g_settings.upscaler == UPSCALE_METALFX ? "metalfx" :
                                    g_settings.upscaler == UPSCALE_FSR1 ? "fsr1" : g_settings.upscaler == UPSCALE_GSR1 ? "gsr1" : "bilinear");
     fprintf(f, "antialias = %s\n", g_settings.antialias == AA_SMAA ? "smaa" : g_settings.antialias == AA_FSR ? "fsr" :
@@ -395,6 +426,7 @@ void settings_save(void) {
     fprintf(f, "supersample = %d\n", g_settings.supersample);
     fprintf(f, "sharpness = %d\n", g_settings.sharpness);
     fprintf(f, "aniso = %d\n", g_settings.aniso);
+    fprintf(f, "shadows = %d\n", g_settings.shadows);
     fprintf(f, "fps_limit = %d\n", g_settings.fps_limit);
     fprintf(f, "match_refresh = %d\n", g_settings.match_refresh ? 1 : 0);
     fprintf(f, "tex_detail = %d\n", g_settings.tex_detail);

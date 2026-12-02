@@ -1583,8 +1583,11 @@ static bool fsr_camera_scan(uint32_t vmask, uint32_t fmask) {  // (the draw's co
     else if (with_inv >= 0) pick = with_inv, why = "with its inverse";
     else if (nc == 2 && seen[0] != seen[1]) pick = seen[0] ? 1 : 0, why = "the other is the previous frame's";
     else if (nc >= 2) pick = 0, why = "the first (no history)";
-    for (int k = 0; k < 2; k++) memcpy(cam_last[k], cand[k < nc ? k : 0], sizeof cam_last[k]);
-    cam_nlast = nc < 2 ? nc : 2;
+    // (SMRPG: a draw without candidates - an object's, now that more draws are examined - keeps the history)
+    if (nc) {
+        for (int k = 0; k < 2; k++) memcpy(cam_last[k], cand[k < nc ? k : 0], sizeof cam_last[k]);
+        cam_nlast = nc < 2 ? nc : 2;
+    }
     if (pick < 0 || !camera_from_vp(cand[pick], &c)) {
         static int missed;
         if (missed++ < 3) LOG("[fg] camera: no view-projection in the draw's %d registers\n", n);
@@ -1644,8 +1647,75 @@ static void gsr2_jitter(uint64_t seq, uint32_t rw, uint32_t ow, float *jx, float
 static bool gsr2_dispatch(TexBackend *bs, TexBackend *bd, TexBackend *bm, uint32_t rw, uint32_t rh, uint32_t ow, uint32_t oh,
                           bool reset, bool depth_inverted);
 static uint64_t gsr2_retry_frame;
+// (SMRPG) The motion vectors, copied as soon as their pass ends. The game never asks for them (the runtime forces URP's
+// motion vector pass for the temporal upscalers), so Unity's render texture pool treats their texture as free once it
+// is drawn and puts another one on the same memory later in the frame: on every other frame, by the time AMD FSR /
+// Snapdragon GSR 2 / frame generation read it, it held the scene's colors (found in the Windows port, 0.54.0, dumped
+// with LARECOMP_DUMP_MV outside Mushroom Castle: frames 3156 and 3158 with Mario's and the Toads' vectors, 3157 the
+// castle as RG16F). Frame generation, which trusts the vectors, then blended a jumping Mario into two instead of
+// moving him; the upscalers hid it better. They now read this copy. LARECOMP_FSR_MV_COPY=0: the texture as before.
+static TexBackend fsr_mcopy;
+static bool fsr_m_saved;
+static void fsr_save_motion(void) {
+    static int on = -1;
+    if (on < 0) on = !getenv("LARECOMP_FSR_MV_COPY") || atoi(getenv("LARECOMP_FSR_MV_COPY")) != 0;
+    fsr_m_saved = true;  // (once per frame, even if it fails: the dispatch then reads the texture as before)
+    TexBackend *src = fsr.M ? fsr.M->backend : NULL, *d = &fsr_mcopy;
+    if (!on || !src || !src->image || src->samples > 1) { fsr_m_saved = false; return; }
+    if (d->image && (d->width != src->width || d->height != src->height || d->format != src->format)) {
+        vk_views_forget(d);
+        vk_defer_image(d->image, d->mem);
+        d->image = VK_NULL_HANDLE;
+        d->mem = VK_NULL_HANDLE;
+    }
+    if (!d->image) {
+        VkImageCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D, .format = src->format,
+                                .extent = {src->width, src->height, 1}, .mipLevels = 1, .arrayLayers = 1,
+                                .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL,
+                                .usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                                         VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT};
+        VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE};
+        if (vmaCreateImage(g_vk.vma, &ci, &ai, &d->image, &d->mem, NULL) != VK_SUCCESS) {
+            d->image = VK_NULL_HANDLE;
+            fsr_m_saved = false;
+            return;
+        }
+        d->format = src->format; d->width = src->width; d->height = src->height; d->depth = 1; d->layers = 1; d->levels = 1;
+        d->samples = 1; d->aspect = src->aspect; d->base_type = VK_IMAGE_VIEW_TYPE_2D;
+        vk_image_init_layout(vk_cmd(), d->image, d->aspect);
+        LOG("[fsr] motion vectors copied after their pass: %ux%u\n", d->width, d->height);
+    }
+    VkCommandBuffer cb = vk_cmd();
+    vk_full_barrier(cb);  // (begin_pass put one before this pass too: the copy also before what this pass draws)
+    // Upside down, within the rendered area: URP's motion vector pass draws them flipped vertically against the scene
+    // (on the Switch nothing ever reads them). The camera's own vectors are the same everywhere, so only their sign
+    // showed (FSR's and frame generation's measured Y scales); a character's are in the wrong place: AMD's debug view
+    // (LARECOMP_FG_DEBUG=3) showed jumping Mario's vectors at y ~ 470 of 720 with Mario at ~250, so frame generation
+    // found none where he was and blended him into two (the "trail" with AMD frame generation). The values stay as
+    // they are: the measured signs still apply (Snapdragon GSR 2's too, LARECOMP_GSR2_MV: measured with the camera's
+    // vectors, and gsr2conv reads each pixel's at that pixel, which now is the character's). LARECOMP_FSR_MV_FLIP=0:
+    // copied as they are.
+    static int flip = -1;
+    if (flip < 0) flip = !getenv("LARECOMP_FSR_MV_FLIP") || atoi(getenv("LARECOMP_FSR_MV_FLIP")) != 0;
+    float fx = src->scalable && src->ax > 0 ? src->sx / src->ax : 1, fy = src->scalable && src->ay > 0 ? src->sy / src->ay : 1;
+    int32_t rw = (int32_t)lroundf(src->width * fx), rh = (int32_t)lroundf(src->height * fy);
+    if (rw < 1 || rw > (int32_t)src->width) rw = (int32_t)src->width;
+    if (rh < 1 || rh > (int32_t)src->height) rh = (int32_t)src->height;
+    if (flip) {
+        VkImageBlit b = {.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .srcOffsets = {{0, 0, 0}, {rw, rh, 1}},
+                         .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .dstOffsets = {{0, rh, 0}, {rw, 0, 1}}};
+        rec_CmdBlitImage(cb, src->image, VK_IMAGE_LAYOUT_GENERAL, d->image, VK_IMAGE_LAYOUT_GENERAL, 1, &b, VK_FILTER_NEAREST);
+    } else {
+        VkImageCopy c = {.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+                         .extent = {src->width, src->height, 1}};
+        rec_CmdCopyImage(cb, src->image, VK_IMAGE_LAYOUT_GENERAL, d->image, VK_IMAGE_LAYOUT_GENERAL, 1, &c);
+    }
+    vk_full_barrier(cb);
+}
+
 static void fsr_dispatch(void) {
     TexBackend *bs = fsr.S ? fsr.S->backend : NULL, *bd = fsr.D ? fsr.D->backend : NULL, *bm = fsr.M ? fsr.M->backend : NULL;
+    if (bm && fsr_m_saved && fsr_mcopy.image && fsr_mcopy.width == bm->width && fsr_mcopy.height == bm->height) bm = &fsr_mcopy;
     if (!bs || !bd || !bm || !bs->image || !bd->image || !bm->image) return;
     if (bs->width != bd->width || bs->height != bd->height || bs->width != bm->width || bs->height != bm->height) return;
     static float mvx = 0, mvy = 0;
@@ -1725,28 +1795,89 @@ static void fsr_dispatch(void) {
     } else {
         gp_mark(vk_cmd(), "AMD FSR %ux%u -> %ux%u (version %d)", rw, rh, ow, oh, d.version);  // (LARECOMP_GPUPROF_AT: its row)
         rec_CmdCallback(vk_cmd(), vk_fsr_record, &d, sizeof d);
-        if (vk_fg_active()) {  // (SMRPG) AMD frame generation: this frame configured and prepared (vk_fg.cpp)
-            extern int g_fg_pic[4];  // (device.c: where the game's image ended up in the window)
-            FgPrepare p;
-            memset(&p, 0, sizeof p);
-            p.depth = d.depth, p.mv = d.mv;
-            p.render_w = rw, p.render_h = rh;
-            p.jitter_x = fsr.jx, p.jitter_y = fsr.jy;
-            // Y the other way round from FSR. Measured walking in Mushroom Way (captures of what was presented,
-            // LARECOMP_FG_PSHOT): with FSR's scale, frame generation 4 only blended the two frames when the camera
-            // moved vertically (and 3.1 leaned on its optical flow); with Y inverted, both interpolate (half the
-            // displacement). Horizontally, the same X as FSR interpolates. FSR, on the other hand, does worse with Y
-            // inverted (more error against native).
-            p.mv_scale_x = d.mv_scale_x, p.mv_scale_y = -d.mv_scale_y;
-            p.reset = d.reset;
-            p.depth_inverted = d.depth_inverted;
-            p.paused = menu_is_open();
-            p.version = g_settings.fg_version;
-            memcpy(p.pic, g_fg_pic, sizeof p.pic);
-            p.cam = fsr.cam;
-            p.hudless = vk_fg_hudless();
-            rec_CmdCallback(vk_cmd(), vk_fg_prepare_record, &p, sizeof p);
+    }
+    {   // (debug) LARECOMP_DUMP_MV=<frame>: URP's motion vectors as FSR / frame generation get them, three frames from
+        // <frame> on, with their real values (the pass dumps squeeze RG16F into 8 bits: black): build/mv_<frame>.png
+        // (red/green = 128 + x/y * LARECOMP_DUMP_MV_SCALE, default 20000 - UVs of the rendered area per frame) and the
+        // count of non-zero vectors and the largest, in the log. Read back one frame later (the single readback buffer).
+        static long at = -2;
+        static int left;
+        static VkSpan span;
+        static uint64_t seq;
+        static uint32_t w, h;
+        static long fno = -1;
+        static float scale;
+        if (at == -2) {
+            const char *e = getenv("LARECOMP_DUMP_MV");
+            at = e ? atol(e) : -1, left = 3;
+            scale = getenv("LARECOMP_DUMP_MV_SCALE") ? (float)atof(getenv("LARECOMP_DUMP_MV_SCALE")) : 20000.0f;
         }
+        if (fno >= 0) {  // the previous one, submitted since: wait for it and save it
+            vk_wait_seq(seq);
+            uint8_t *px = malloc((size_t)w * h * 4);
+            const uint16_t *hv = (const uint16_t *)span.ptr;
+            uint64_t nz = 0;
+            float mx = 0;
+            for (uint64_t i = 0; px && i < (uint64_t)w * h; i++) {
+                float v[2];
+                for (int k = 0; k < 2; k++) {  // (half to float: normal (m | 1024) * 2^(e - 25), subnormal m * 2^-24)
+                    uint16_t x = hv[i * 2 + k];
+                    int e = (x >> 10) & 0x1f, m = x & 0x3ff;
+                    float f = e == 0 ? ldexpf((float)m, -24) : e == 31 ? (m ? NAN : INFINITY) : ldexpf((float)(m | 0x400), e - 25);
+                    v[k] = (x & 0x8000) ? -f : f;
+                }
+                if (v[0] != 0 || v[1] != 0) nz++;
+                float a = fabsf(v[0]) > fabsf(v[1]) ? fabsf(v[0]) : fabsf(v[1]);
+                if (a > mx && isfinite(a)) mx = a;
+                for (int k = 0; k < 2; k++) {
+                    float c = 128.0f + v[k] * scale;
+                    px[i * 4 + k] = (uint8_t)(c < 0 ? 0 : c > 255 ? 255 : c);
+                }
+                px[i * 4 + 2] = v[0] != 0 || v[1] != 0 ? 255 : 0, px[i * 4 + 3] = 255;
+            }
+            char path[64];
+            snprintf(path, sizeof path, "build/mv_%ld.png", fno);
+            if (px) vk_save_png(path, px, w, h);
+            LOG("[mv] frame %ld: %ux%u, %llu non-zero vectors (blue), largest %.6f (UV per frame)\n", fno, w, h,
+                (unsigned long long)nz, mx);
+            free(px);
+            fno = -1;
+        }
+        if (at >= 0 && left > 0 && (long)renderer_exec_frame() >= at && bm && bm->image &&
+            bm->format == VK_FORMAT_R16G16_SFLOAT) {
+            left--;
+            w = rw, h = rh;  // (the rendered area, at the image's top left)
+            span = vk_readback((uint64_t)w * h * 4);
+            VkCommandBuffer cb = vk_cmd();
+            vk_full_barrier(cb);
+            VkBufferImageCopy rg = {.bufferOffset = span.off, .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+                                    .imageExtent = {w, h, 1}};
+            rec_CmdCopyImageToBuffer(cb, bm->image, VK_IMAGE_LAYOUT_GENERAL, span.buf, 1, &rg);
+            vk_full_barrier(cb);
+            seq = vk_pending_seq(), fno = (long)renderer_exec_frame();
+        }
+    }
+    if (vk_fg_active()) {  // (SMRPG) AMD frame generation: this frame configured and prepared (vk_fg.cpp)
+        extern int g_fg_pic[4];  // (device.c: where the game's image ended up in the window)
+        FgPrepare p;
+        memset(&p, 0, sizeof p);
+        p.depth = d.depth, p.mv = d.mv;
+        p.render_w = rw, p.render_h = rh;
+        p.jitter_x = fsr.jx, p.jitter_y = fsr.jy;
+        // Y the other way round from FSR. Measured walking in Mushroom Way (captures of what was presented,
+        // LARECOMP_FG_PSHOT): with FSR's scale, frame generation 4 only blended the two frames when the camera moved
+        // vertically (and 3.1 leaned on its optical flow); with Y inverted, both interpolate (half the displacement).
+        // Horizontally, the same X as FSR interpolates. FSR, on the other hand, does worse with Y inverted (more error
+        // against native).
+        p.mv_scale_x = d.mv_scale_x, p.mv_scale_y = -d.mv_scale_y;
+        p.reset = d.reset;
+        p.depth_inverted = d.depth_inverted;
+        p.paused = menu_is_open();
+        p.version = g_settings.fg_version;
+        memcpy(p.pic, g_fg_pic, sizeof p.pic);
+        p.cam = fsr.cam;
+        p.hudless = vk_fg_hudless();
+        rec_CmdCallback(vk_cmd(), vk_fg_prepare_record, &p, sizeof p);
     }
     ss_forget();  // (FSR binds its own pipelines and sets: whatever comes next sets it all again)
     if (fsr.low) {  // the scene is already upscaled: what follows (post-processing, UI) runs at full scale
@@ -1765,6 +1896,7 @@ static void fsr_pass_begin(void) {
         fsr.frame = fr;
         fsr.S = fsr.D = fsr.M = NULL;
         fsr.phase = 0;
+        fsr_m_saved = false;
         fsr.seq++;
         if (fsr.cam.ok) fsr.prev_cam = fsr.cam;
         fsr.cam.ok = 0, fsr.cam_tries = 0;  // (draw_ looks for this frame's in the motion pass)
@@ -1785,6 +1917,7 @@ static void fsr_pass_begin(void) {
     }
     if (fsr.phase == 4) return;
     NvnTexture *c0 = st.rt.ncolor ? st.rt.color[0] : NULL, *dt = st.rt.depth;
+    if (fsr.phase >= 2 && fsr.M && c0 != fsr.M && !fsr_m_saved) fsr_save_motion();  // (the first pass after the vectors')
     if (fsr.phase >= 2 && c0 != fsr.S && (c0 != fsr.M || fsr.phase == 3)) {
         fsr_dispatch();
         fsr.phase = 4;
@@ -5451,6 +5584,13 @@ void vc_flush(void) {
 static bool guest_direct(int kind, uint64_t addr, uint64_t size, VkBuffer *buf, VkDeviceSize *off) {  // kind: 0 vertex, 1 index (bind_note)
     static int copy = -1;
     if (copy < 0) copy = getenv("LARECOMP_VK_COPY_VERTICES") != NULL;
+    static int log_copies = -1;  // (debug) LARECOMP_LOG_COPIES=1: the first ranges copied instead of read in place, and why
+    if (log_copies < 0) log_copies = getenv("LARECOMP_LOG_COPIES") ? 40 : 0;
+    if (log_copies > 0 && (copy || addr < HEAP_BASE || addr - HEAP_BASE + size > HEAP_MAX || (!gc_lazy && !gmem_buf))) {
+        log_copies--;
+        LOG("[copies] %s %llx+%llu: %s\n", kind ? "index" : "vertex", (unsigned long long)addr, (unsigned long long)size,
+            copy ? "LARECOMP_VK_COPY_VERTICES" : addr < HEAP_BASE ? "below the guest heap" : addr - HEAP_BASE + size > HEAP_MAX ? "past the guest heap" : "no heap import yet");
+    }
     if (copy || addr < HEAP_BASE) return false;
     bind_note(kind, addr, size);
     if (gc_lazy) {
@@ -6455,6 +6595,13 @@ static void draw_(CmdRec *r, bool indexed) {
     }
     snap_apply(0, pr->vi->ssbo_read);  // (overlap) the storage slots the shaders read: a copy where the CPU rewrites the range
     snap_apply(1, pr->fi->ssbo_read);
+    {   // (debug) LARECOMP_SKIP_SHADOWMAP=1: nothing drawn into the main light's shadow map (the depth-only pass 2048
+        // wide or more: the "Shadow resolution" setting), so no real-time shadows: is the trail around Mario with
+        // temporal AA / frame generation his shadow, which moves over ground whose motion vectors say it is still?
+        static int noshadow = -1;
+        if (noshadow < 0) noshadow = getenv("LARECOMP_SKIP_SHADOWMAP") && atoi(getenv("LARECOMP_SKIP_SHADOWMAP")) != 0;
+        if (noshadow && st.rt.ncolor == 0 && st.rt.depth && st.rt.depth->width >= 2048) { SKIP(SK_DEBUG_SKIP); return; }
+    }
     {   // fragment-shader hash: interior backdrop detection (widescreen), skip lists, item twinkle (renderer.m)
         static uint64_t last_fs, last_hash;
         uint64_t fs = st.program->stages[1].code_addr;
@@ -6496,11 +6643,6 @@ static void draw_(CmdRec *r, bool indexed) {
         if (st.ubuf[0][5].addr) widescreen_scene_ubo((const float *)(uintptr_t)st.ubuf[0][5].addr, st.ubuf[0][5].size);
     }
     if (g_debug_frame) debug_draw(pr, r, indexed);
-    // (SMRPG) the frame's camera: in the first draws to the motion texture (the camera vectors draw)
-    if (fsr.phase == 2 && fsr.M && st.rt.ncolor && st.rt.color[0] == fsr.M && fsr.cam_tries < 4) {
-        fsr.cam_tries++;
-        if (fsr_camera_scan(pr->vi->cbuf_mask, pr->fi->cbuf_mask)) fsr.cam_tries = 99;
-    }
     if (ct_on()) ct_draw(pr, "draw");
     alias_draw_check();
     resolve_feedback(pr);
@@ -6510,6 +6652,14 @@ static void draw_(CmdRec *r, bool indexed) {
     for (int i = 0; i < st.rt.ncolor; i++)
         if (st.rt.color[i] && ((st.channel_mask >> (i * 4)) & 0xF)) snapshots_invalidate(st.rt.color[i]);
     begin_pass();
+    // (SMRPG) the frame's camera: in the first draws to the motion texture (the camera vectors draw), after begin_pass,
+    // which is where this draw's pass makes it the motion texture: before, a motion pass with that one draw alone (a
+    // still scene, nothing else moving) was never examined, and Snapdragon GSR 2 never saw the camera stay still. Up to
+    // 16 draws (the Windows port's 0.54.0: with 4, it was missing on many frames).
+    if (fsr.phase == 2 && fsr.M && st.rt.ncolor && st.rt.color[0] == fsr.M && fsr.cam_tries < 16) {
+        if (fsr_camera_scan(pr->vi->cbuf_mask, pr->fi->cbuf_mask)) fsr.cam_tries = 99;
+        else fsr.cam_tries++;
+    }
     VkCommandBuffer cb = vk_cmd();
 
     uint32_t mode = (uint32_t)r->x[0];
@@ -6931,7 +7081,13 @@ static void draw_(CmdRec *r, bool indexed) {
             Range v = st.vbuf[s];
             VkBuffer dbuf;
             VkDeviceSize doff;
-            if (v.addr && v.size && guest_direct(0, v.addr, v.size, &dbuf, &doff)) {
+            // (SMRPG) The motion vector pass's draws copy their vertices instead of reading the guest's in place:
+            // with the GPU overlap the game already skins the next frame into the buffer that holds this frame's
+            // previous positions (Unity double-buffers them) while the GPU still draws this frame, and a jumping
+            // Mario got vectors near zero or reversed (dumped with LARECOMP_DUMP_MV; LARECOMP_GPU_OVERLAP=0 gave the
+            // right ones) - frame generation then blended him into two. Copied at translation, they are this frame's.
+            bool mv_pass = fsr.M && st.rt.ncolor && st.rt.color[0] == fsr.M;
+            if (v.addr && v.size && !mv_pass && guest_direct(0, v.addr, v.size, &dbuf, &doff)) {
                 if (ss_on && (ss.vb_known >> s & 1) && ss.vb[s] == dbuf && ss.vo[s] == doff) continue;
                 ss.vb[s] = dbuf; ss.vo[s] = doff; ss.vb_known |= 1u << s;
                 rec_CmdBindVertexBuffers(cb, (uint32_t)s, 1, &dbuf, &doff);
@@ -7023,6 +7179,19 @@ static void draw_(CmdRec *r, bool indexed) {
 }
 
 static void debug_draw(Prog *pr, CmdRec *r, bool indexed) {
+    {   // LARECOMP_VK_SAVE_GLSL=<fragment code address, hex, as "fs=" in this log> (with LARECOMP_DEBUG_FRAME): the
+        // translated GLSL of that program goes to build/glsl_<address>_{vs,fs}.glsl
+        static uint64_t want = ~0ull;
+        if (want == ~0ull) { const char *e = getenv("LARECOMP_VK_SAVE_GLSL"); want = e ? strtoull(e, NULL, 16) : 0; }
+        if (want && st.program->stages[1].code_addr == want) {
+            for (int k = 0; k < 2; k++) {
+                char path[96];
+                snprintf(path, sizeof path, "build/glsl_%llx_%s.glsl", (unsigned long long)want, k ? "fs" : "vs");
+                FILE *f = fopen(path, "wb");
+                if (f) fputs(k ? pr->fi->msl : pr->vi->msl, f), fclose(f);
+            }
+        }
+    }
     LOG("[draw] %s inst %llu mode %llu count %llu prog vs=%llx fs=%llx | vs cb %#x fs cb %#x | rt %d", indexed ? "e" : "a",
         (unsigned long long)(indexed ? r->x[6] : r->x[4]), (unsigned long long)r->x[0], (unsigned long long)r->x[2],
         (unsigned long long)st.program->stages[0].code_addr, (unsigned long long)st.program->stages[1].code_addr,

@@ -641,14 +641,15 @@ uint64_t vk_lsfg_vram(int *measured) {
     return (uint64_t)(2 + L.n) * L.w * L.h * 8 + (L.vram_measured ? L.vram_lib + L.vram_ctx : 0);
 }
 
-// (hle/battle_rate.c, hle/minigame_rate.c) In battle the game has to run at 60 real fps: its logic takes one 1/60 s
-// step per frame (vsync ticks at 60 Hz while it lasts), and its animations and sound are time-based: any slower and
-// timed hits drift out of sync. With generation it may fall short: because of the display (in FIFO each image is one
-// refresh: with x3 / x4 at 120 Hz, or x2 at 60 Hz, only 40 / 30 real frames fit, half as fast with x4) or because of
-// the GPU (on the Thor at 1080p with x2, 39). So, in battle, the display is checked on every frame and real frames are
-// counted per second: two seconds in a row below 56, and until the battle ends, real frames only (as with the menu
-// open). Called with generation running (otherwise: battle_reset). A minigame too (hle/minigame_rate.c: several count
-// frames, and the vsync is at 60 Hz while one runs): the same check.
+// (hle/battle_rate.c) In battle the game needs 60 real fps: its logic takes 60 steps of 1/60 s per second, one per
+// frame at the battle's 60 Hz vsync (or spread across the frames with "Battles above 60 FPS"), and its animations and
+// sound are time-based: short of 60 real fps, steps bunch up and timed hits drift out of sync. With generation it may
+// fall short: because of the display (in FIFO each image is one refresh: with x3 / x4 at 120 Hz, or x2 at 60 Hz, only
+// 40 / 30 real frames fit, half as fast with x4) or because of the GPU (on the Thor at 1080p with x2, 39). So, in
+// battle, the display is checked on every frame and real frames are counted per second: two seconds in a row below 56,
+// and until the battle ends, real frames only (as with the menu open). Called with generation running (otherwise:
+// battle_reset). A minigame too (hle/minigame_rate.c: several count frames, and the vsync is at 60 Hz while one runs):
+// the same check.
 static void battle_reset(void) { L.bt_t0 = L.bt_last = 0, L.bt_n = L.bt_low = 0; }
 static bool battle_slow(void) {
     extern bool rt_battle_vsync_60(void);
@@ -664,8 +665,7 @@ static bool battle_slow(void) {
     float hz = vk_display_hz();
     if (hz / (float)g_settings.lsfg < 59.0f) {
         LOG("[lsfg] battle or minigame: not generating while it lasts (with x%d at %.0f Hz only %.0f real frames "
-            "fit; it needs 60)\n", g_settings.lsfg,
-            hz, hz / g_settings.lsfg);
+            "fit; it needs 60)\n", g_settings.lsfg, hz, hz / g_settings.lsfg);
         return L.bt_slow = true;
     }
     uint64_t now = SDL_GetTicksNS();

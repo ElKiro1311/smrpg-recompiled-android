@@ -27,6 +27,14 @@
 // new area too early (seen in a video of a test on 2026-11-17; test route: the save in wld00, the map, and A).
 // GS.Fade.Update (main 0x7001959d70, only through a pointer) is wrapped the same way: after the original, the Image
 // covers its whole canvas (Graphic.get_canvas). At 16:9 nothing changes.
+//
+// (SMRPG 0.49.7) The title -> movie fade to white and the scene transitions don't use GS.Fade: they go through
+// FadeWithEffect, whose quad is a DrawCaptureImage (m_capture, +0x38) with two GameObjects (m_bg +0x28, m_fade +0x20)
+// on its own canvas (m_canvas, +0x58); and the transition from the field into battle is EncountEffect (m_img, +0x20).
+// In widescreen they stayed in the central 16:9 (measured at 1720x720: bars at 160-168 versus the center's 193 during
+// the fade). DrawCaptureImage.Update (main 0x7001d92100) and EncountEffect.Update (main 0x7001d93270) are wrapped just
+// like GS.Fade: after the original, the quads cover their whole canvas. The GameObjects come through
+// GameObject.get_transform: their own transform is the quad's rectangle. At 16:9 nothing changes.
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -40,11 +48,16 @@
 #define RT_GET_RECT GADDR(0x70017a5670ull)             // RectTransform.get_rect -> (x, y, width, height) in s0-s3
 #define RT_SET_SIZE GADDR(0x70017a6f20ull)             // RectTransform.SetSizeWithCurrentAnchors(Axis axis, float size)
 #define CANVAS_PIXEL_RECT GADDR(0x70022fafd0ull)       // Canvas.get_pixelRect -> (x, y, width, height) in pixels, in s0-s3
-#define CANVAS_SCALE GADDR(0x70022fb080ull)            // Canvas.get_scaleFactor -> s0
+#define CANVAS_SCALE GADDR(0x70022fb080ull)             // Canvas.get_scaleFactor -> s0
 #define FADE_UPDATE GADDR(0x7001959d70ull)             // GS.Fade.Update
 #define GRAPHIC_CANVAS GADDR(0x7001c451f0ull)          // Graphic.get_canvas
+#define DCI_UPDATE GADDR(0x7001d92100ull)              // DrawCaptureImage.Update (its own quad in other scenes)
+#define FWE_UPDATE GADDR(0x7001d935a0ull)              // FadeWithEffect.Update (the title -> movie fade to white)
+#define ENC_UPDATE GADDR(0x7001d93270ull)              // EncountEffect.Update (the transition from the field into battle)
+#define GO_TRANSFORM GADDR(0x700179b4c0ull)            // GameObject.get_transform
 
 static GuestFn mp_update, f_rect_transform, f_get_rect, f_set_size, f_pixel_rect, f_scale, fade_update_orig, f_canvas;
+static GuestFn dci_update_orig, enc_update_orig, fwe_update_orig, f_go_transform;
 static int dbg = -1;
 
 static float sreg(Cpu *c, int n) {
@@ -89,12 +102,19 @@ static Fit fits[16];
 static int nfit, next_slot;
 RT_ON_RESET(movie_fit_reset) { nfit = 0, next_slot = 0; }  // (objects from before an in-process restart of the game)
 
+static void fit_rt(Cpu *c, uint64_t g, uint64_t rt, int kind, float cw, float ch, bool loop);
 static void fit(Cpu *c, uint64_t g, int kind, float cw, float ch, bool loop) {
     if (!alive(g)) return;
     c->x[0] = g, c->x[1] = 0;
     gcall(c, f_rect_transform);
     uint64_t rt = c->x[0];
     if (!alive(rt)) return;
+    fit_rt(c, g, rt, kind, cw, ch, loop);
+}
+
+// The body of the fit, with the RectTransform already resolved (DrawCaptureImage's quads come as GameObjects: their own
+// transform IS the quad's rectangle, without going through Graphic.get_rectTransform)
+static void fit_rt(Cpu *c, uint64_t g, uint64_t rt, int kind, float cw, float ch, bool loop) {
     c->x[0] = rt, c->x[1] = 0;
     gcall(c, f_get_rect);
     float w = sreg(c, 2), h = sreg(c, 3);
@@ -140,7 +160,7 @@ static void fit(Cpu *c, uint64_t g, int kind, float cw, float ch, bool loop) {
     }
     if (change && kind == FIT_FADE) {
         static int nlog;
-        if (nlog++ < 6) LOG("[fade] GS.Fade: %.0fx%.0f -> %.0fx%.0f (the whole canvas)\n", w, h, tw, th);
+        if (nlog++ < 6) LOG("[fade]: %.0fx%.0f -> %.0fx%.0f (the whole canvas)\n", w, h, tw, th);
     }
     fits[k].w1 = tw, fits[k].h1 = th;
 }
@@ -185,6 +205,73 @@ static void fade_update(Cpu *c) {
     c->x[30] = ret;
 }
 
+// DrawCaptureImage.Update (FadeWithEffect's quad: the title -> movie fade to white and other scene transitions; also
+// GS.TestFade): after the original, its two quads (m_bg +0x28 and m_fade +0x20, GameObjects: their own transform is the
+// quad's rectangle) cover its whole canvas (m_canvas, +0x58)
+static void dci_update(Cpu *c) {
+    uint64_t self = c->x[0], ret = c->x[30];
+    dci_update_orig(c);
+    if (dbg > 0) dbg--, LOG("[fade] DCI %#llx: bg %#llx fade %#llx canvas %#llx\n",
+                            (unsigned long long)self, (unsigned long long)LD64(self + 0x28),
+                            (unsigned long long)LD64(self + 0x20), (unsigned long long)LD64(self + 0x58));
+    float cw, ch;
+    if (!alive(self) || !canvas_size(c, LD64(self + 0x58), &cw, &ch)) {
+        c->x[30] = ret;
+        return;
+    }
+    for (int k = 0; k < 2; k++) {
+        uint64_t go = LD64(self + (k ? 0x28 : 0x20));
+        if (!alive(go)) continue;
+        c->x[0] = go, c->x[1] = 0;
+        gcall(c, f_go_transform);
+        uint64_t rt = c->x[0];
+        if (alive(rt)) fit_rt(c, go, rt, FIT_FADE, cw, ch, false);
+    }
+    c->x[30] = ret;
+}
+
+// EncountEffect.Update (the transition when entering battle from the field): after the original, its m_img (+0x20)
+// covers its whole canvas
+static void enc_update(Cpu *c) {
+    uint64_t self = c->x[0], ret = c->x[30];
+    enc_update_orig(c);
+    uint64_t img = alive(self) ? LD64(self + 0x20) : 0;
+    if (alive(img)) {
+        c->x[0] = img, c->x[1] = 0;
+        gcall(c, f_canvas);
+        uint64_t canvas = c->x[0];
+        float cw, ch;
+        if (canvas_size(c, canvas, &cw, &ch)) fit(c, img, FIT_FADE, cw, ch, false);
+    }
+    c->x[30] = ret;
+}
+
+// FadeWithEffect.Update (the title -> movie fade to white and the scene transitions): after the original, the quad
+// (m_capture, +0x38: a DrawCaptureImage) covers its whole canvas with its two GameObjects (m_bg +0x28 and m_fade +0x20;
+// the GameObject's transform is the quad's rectangle). DrawCaptureImage.Update only runs in other scenes; on this path,
+// this is the one that gets called.
+static void fwe_update(Cpu *c) {
+    uint64_t self = c->x[0], ret = c->x[30];
+    fwe_update_orig(c);
+    if (dbg > 0) dbg--, LOG("[fade] FWE %#llx: capture %#llx\n",
+                            (unsigned long long)self, (unsigned long long)(alive(self) ? LD64(self + 0x38) : 0));
+    uint64_t dci = alive(self) ? LD64(self + 0x38) : 0;
+    float cw, ch;
+    if (!alive(dci) || !canvas_size(c, LD64(dci + 0x58), &cw, &ch)) {
+        c->x[30] = ret;
+        return;
+    }
+    for (int k = 0; k < 2; k++) {
+        uint64_t go = LD64(dci + (k ? 0x28 : 0x20));
+        if (!alive(go)) continue;
+        c->x[0] = go, c->x[1] = 0;
+        gcall(c, f_go_transform);
+        uint64_t rt = c->x[0];
+        if (alive(rt)) fit_rt(c, go, rt, FIT_FADE, cw, ch, false);
+    }
+    c->x[30] = ret;
+}
+
 // (main.c, after dispatch_init: before the game runs)
 void smrpg_movie_fit_init(void) {
     dbg = getenv("LARECOMP_LOG_MOVIE_FIT") ? 40 : 0;
@@ -196,6 +283,10 @@ void smrpg_movie_fit_init(void) {
     f_scale = dispatch_lookup(CANVAS_SCALE);
     fade_update_orig = dispatch_lookup(FADE_UPDATE);
     f_canvas = dispatch_lookup(GRAPHIC_CANVAS);
+    dci_update_orig = dispatch_lookup(DCI_UPDATE);
+    enc_update_orig = dispatch_lookup(ENC_UPDATE);
+    fwe_update_orig = dispatch_lookup(FWE_UPDATE);
+    f_go_transform = dispatch_lookup(GO_TRANSFORM);
     if (!mp_update || !f_rect_transform || !f_get_rect || !f_set_size || !f_pixel_rect || !f_scale) {
         LOG("[video] game functions missing: movies stay in their 16:9\n");
         return;
@@ -206,5 +297,8 @@ void smrpg_movie_fit_init(void) {
         hle_override(MP_UPDATE, movie_update, "MoviePlayer.Update");
         if (fade_update_orig && f_canvas) hle_override(FADE_UPDATE, fade_update, "GS.Fade.Update");
         else LOG("[fade] game functions missing: the transitions' fade stays in its 16:9\n");
+        if (dci_update_orig && f_go_transform) hle_override(DCI_UPDATE, dci_update, "DrawCaptureImage.Update");
+        if (fwe_update_orig && f_go_transform) hle_override(FWE_UPDATE, fwe_update, "FadeWithEffect.Update");
+        if (enc_update_orig && f_canvas) hle_override(ENC_UPDATE, enc_update, "EncountEffect.Update");
     }
 }

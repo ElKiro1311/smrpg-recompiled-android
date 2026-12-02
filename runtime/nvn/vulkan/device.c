@@ -1563,6 +1563,7 @@ void backend_present_now(NvnTexture *t, uint64_t frame) {
                     }
                     else if (!strcmp(key, "wide")) g_settings.aspect = val ? ASPECT_UNLOCKED : ASPECT_ORIGINAL;
                     else if (!strcmp(key, "aniso")) g_settings.aniso = val;
+                    else if (!strcmp(key, "shadows")) g_settings.shadows = val;
                     else if (!strcmp(key, "sharpness")) g_settings.sharpness = val;
                     else if (!strcmp(key, "tex_detail")) g_settings.tex_detail = val;
                     else if (!strcmp(key, "fps_limit")) g_settings.fps_limit = val;
@@ -1644,6 +1645,31 @@ void backend_present_now(NvnTexture *t, uint64_t frame) {
                 renderer_save_texture_tex(b, path);
             }
             if (*next == ',') next++;
+        }
+    }
+    {   // LARECOMP_SHOT_STEPS=<from>,<to>,<every>: in battle, the game image on the frame that reaches each logic step
+        // from..to every <every> -> build/frames/step_N.png (the same moment of the battle at any FPS limit)
+        static long sf = -2, st, se;
+        if (sf == -2) {
+            const char *e = getenv("LARECOMP_SHOT_STEPS");
+            sf = -1;
+            if (e && sscanf(e, "%ld,%ld,%ld", &sf, &st, &se) == 3 && se > 0) mkdir("build/frames", 0755);
+            else sf = -1;
+        }
+        if (sf >= 0) {
+            extern long rt_battle_steps_total(void);
+            static long last = -1;
+            long s = rt_battle_steps_total();
+            if (s >= 0 && s != last) {
+                for (long k = last + 1; k <= s; k++)
+                    if (k >= sf && k <= st && (k - sf) % se == 0) {
+                        char path[256];
+                        snprintf(path, sizeof path, "build/frames/step_%05ld.png", k);
+                        renderer_save_texture_tex(b, path);
+                        break;
+                    }
+                last = s;
+            }
         }
     }
     static long shot_from = -1;
@@ -1961,6 +1987,10 @@ int ui_run(void) {
             }
         }
         menu_apply_window_requests(window);
+        {
+            extern void input_cursor_idle(void);  // (SMRPG: the cursor hides after a while without mouse use)
+            input_cursor_idle();
+        }
         {   // (SMRPG) the game's screen follows the window if its aspect changes (runtime/hle/unity_screen.c)
             extern void rt_unity_screen_follow(void);
             rt_unity_screen_follow();

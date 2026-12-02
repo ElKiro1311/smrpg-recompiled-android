@@ -549,7 +549,10 @@ def main():
         import patches
         HOOKS, PATCHES = patches.HOOKS, patches.PATCHES
         if getattr(game_addresses, 'GAME', 'las') != 'las':  # NOTE(SMRPG): the LAS hand-written
-            PATCHES, HOOKS = {}, {}  # instruction patches/hooks are game-specific; SMRPG has none yet
+            # instruction patches/hooks are game-specific: SMRPG's own. (SMRPG Android) Their sites are the usual
+            # addresses: here, where the code is generated (<base>: moved down by NAME_SHIFT on arm64)
+            patches.NAME_SHIFT = NAME_SHIFT
+            PATCHES, HOOKS = {a - NAME_SHIFT: f for a, f in patches.SMRPG_PATCHES.items()}, {}
         label, build_id = game_addresses.VERSIONS[version]
         print(f'{args.name}: game version {label} (build {build_id[:16]}), address table {version}', file=sys.stderr)
     starts = m.boundaries()

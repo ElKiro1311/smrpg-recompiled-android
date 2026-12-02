@@ -23,8 +23,8 @@ combates, guardar y cargar, en todo lo probado. Pide **Android 13 o más nuevo, 
 en otras GPU no está probado.
 
 Qué tiene: resolución interna desde 720p, escalado con Snapdragon GSR 1 y GSR 2 y con AMD FSR 1, generación de
-fotogramas de Lossless Scaling (con **tu** copia), texturas HD, botones a tu gusto, pausa en segundo plano y menús en inglés y en
-español. Lo que cambia en cada versión, en inglés: [`CHANGELOG-ANDROID.txt`](CHANGELOG-ANDROID.txt).
+fotogramas de Lossless Scaling (con **tu** copia), sombras más nítidas, combates a más de 60 FPS (experimental), texturas
+HD, botones a tu gusto, pausa en segundo plano y menús en inglés y en español. Lo que cambia en cada versión, en inglés: [`CHANGELOG-ANDROID.txt`](CHANGELOG-ANDROID.txt).
 
 ## Instalar
 

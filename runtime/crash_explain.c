@@ -79,12 +79,24 @@ void rt_crash_explain(char *out, size_t n, const char *log_path) {
                  "the start screen (Game Files). To play in another language, pick it in Settings (Language).");
     } else if (has("built for another version")) {
         snprintf(head, sizeof head, "The game code was built for other game files or another version of " APP_NAME "");
+#ifdef __ANDROID__
+        // (SMRPG Android: nothing builds it on the device; a new version that changes what it is built from refuses
+        // the earlier one, as 0.11.0-alpha does)
+        snprintf(what, sizeof what, "Build lasgame.so again from this version's source code (README: Building) and "
+                 "copy it, with lasgame.so.id, to the app's extracted folder.");
+#else
         snprintf(what, sizeof what, "Start " APP_NAME " again: the start screen rebuilds the game code for these game "
                  "files by itself.");
+#endif
     } else if (has("unsupported version of the game")) {
         snprintf(head, sizeof head, "Wrong version of the game");
-        snprintf(what, sizeof what, "" APP_NAME " needs version 1.0.0, 1.0.1 or 1.1.0 of the game. Set up those game "
-                 "files on the start screen (Game Files).");
+#ifdef __ANDROID__
+        snprintf(what, sizeof what, "" APP_NAME " needs version 1.0.0 of the game, without updates. Copy that "
+                 "version's exefs and romfs, and the lasgame.so built from them, to the app's folder again.");
+#else
+        snprintf(what, sizeof what, "" APP_NAME " needs version 1.0.0 of the game, without updates. Run the setup "
+                 "again with those game files.");
+#endif
     } else if (has("no font for the game's text")) {
         snprintf(head, sizeof head, "No font for the game's text");
         snprintf(what, sizeof what, "Import the Switch fonts in Settings (Game font), or reinstall " APP_NAME " - it "

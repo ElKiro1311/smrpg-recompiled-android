@@ -6,22 +6,85 @@ this version (tools/android/apk.sh: versionName; versionCode = x*10000 + y*100 +
 Base: the Windows port 0.48.0-beta (https://github.com/ElKiro1311/smrpg-recompiled; CHANGELOG.txt has its history up to
 there).
 
-Unreleased — the minigames and the world map at the console's speed above 60 FPS
-  1. Minigames and the world map at 60 frames per second while they last (the Windows 0.55.1, 0.55.2 and 0.56.2):
+0.11.0-alpha (2026-12-02) — the Windows port's fixes up to its 0.57.0-beta: battles, shadows, motion vectors, fades
+  Everything the Windows port fixed or added from its 0.49.7 to its 0.57.0 that runs on Android, from its own code (this
+  port started from its 0.48.0 and had its runtime up to 0.52.0). What needs Windows or an NVIDIA card stays out: NVIDIA
+  DLSS, DLSS Frame Generation and Reflex (Streamline), the upload ring in system memory for NVIDIA cards, the check for
+  Mirillis Action!'s Vulkan layer, the installer, RecompLauncher and the installer's Python.
+  1. Battles (the Windows 0.50.2, 0.50.3, 0.54.0, 0.55.0 and 0.56.2; runtime/hle/battle_rate.c and the battle parts of
+     tools/game_overrides.c are now the Windows port's): they still run at 60 frames per second while they last, as on
+     the console, now with its pacing - the logic's steps on the vsync's clock, and the characters' bone turns (Mario's
+     head and upper body turning toward the enemy) counted per logic step instead of per drawn frame.
+  2. Video > "Battles above 60 FPS" (experimental, off by default; the Windows 0.57.0) and, with it, "Battle FPS limit"
+     (120, 180 or 240): battles at that limit, their logic at the console's 60 steps a second and what it moves drawn
+     between steps (the characters, the effects and the camera: the Windows 0.55.0's interpolation), while four gates
+     keep on the logic's steps what the game runs once per drawn frame - the command menus, the events' check,
+     BattleMotion's late update and the 26 coroutines that move a battle on between actions - and inside each step
+     Unity's frame time reads 1/60 s, the console's frame (the blends between the characters' motions count it down).
+     While a battle lasts the display is asked for that rate (vulkan/vk_pacing.c), which Android grants only up to the
+     highest one its display settings allow: a Thor set to 60 Hz there stayed at 60 Hz.
+  3. The gates are the generator's first SMRPG instruction patches (tools/patches.py SMRPG_PATCHES). Two fixes make them
+     work on arm64, where the code is generated for the game moved down by GUEST_SHIFT: gen.py looked the patches up at
+     those moved addresses, so none of them would have been applied (with no error) - now at the usual ones,
+     NAME_SHIFT - and there the instruction a gate goes in front of can be inline assembly (--simd asm:
+     BattleMotion.late_update starts with str d10), which the Windows port's patches refused. All 38 sites are in the
+     generated code, for arm64 and for x86_64.
+  4. Minigames and the world map at 60 frames per second while they last (the Windows 0.55.1, 0.55.2 and 0.56.2):
      several minigames count frames instead of reading Unity's time - no method of the Midas River ride and its
      waterfall, the Yoshi race's Yoshi, the barrel games or parts of Booster Hill reads it, and the world map walks
      Mario between its points by counting frames - so above 60 FPS they ran too fast. While MiniGameController.Instance
-     is set (a minigame, or the world map), the vsync now ticks at 60 Hz, as in a battle (runtime/hle/minigame_rate.c,
-     read once per frame from a replacement of BattleManager.late_update in tools/game_overrides.c); Lossless Scaling's
-     frame generation also stops while one lasts if 60 real frames don't fit, as in battle. The beetle minigame
-     (BakuretuKabutomusi_GameMain), a MonoBehaviour of its own, counts too, while its GamePlaying is set and its object
-     is alive. An Instance nothing has updated for 30 s releases the 60 Hz. LARECOMP_MINIGAME_60=0 turns it off;
-     LARECOMP_MINIGAME_TEST creates a minigame for tests and LARECOMP_LOG_DT=1 logs Unity's deltaTime against the real
-     frame time.
-  2. The battles already ticked the vsync at 60 Hz while they last (the whole game runs at the vsync's pace, so there
-     is no pacing of its own to fix: hle/battle_rate.c): checked against the Windows 0.56.2, nothing to change here,
-     and its switches (LARECOMP_BATTLE_60, LARECOMP_BATTLE_CLOCK60) don't apply to this port.
-  3. The game's code (lasgame.so) has to be built again: tools/game_overrides.c is part of it.
+     is set (a minigame, or the world map), the vsync ticks at 60 Hz, as in a battle (runtime/hle/minigame_rate.c, read
+     once per frame from tools/game_overrides.c); the beetle minigame (BakuretuKabutomusi_GameMain), a MonoBehaviour of
+     its own, counts too, while its GamePlaying is set and its object is alive. An Instance nothing has updated for 30 s
+     releases the 60 Hz. Lossless Scaling's frame generation also stops while one lasts if 60 real frames don't fit, as
+     in battle. LARECOMP_MINIGAME_60=0 turns it off.
+  5. The characters' shadows in the field are back (the Windows 0.54.0, its issue #3). The game draws them as decals
+     that rebuild the ground's normal from screen-space derivatives of the depth, and every dFdy of its shaders is
+     multiplied by the GPU's Y direction, which the shader translator answered with -1 (Link's Awakening's lower-left
+     window origin); this game sets an upper-left one, +1, so the normal pointed down and every shadow was fully
+     transparent. It follows the window origin now (runtime/nvn/maxwell/translate.c).
+  6. Video > "Shadow resolution" (the Windows 0.55.0): the size of the sun's shadow map, which gives the characters'
+     shadows in battle, the trees' and the scenery's: the game's own 2048 (blurred), 4096 or 8192 (tools/game_overrides.c
+     shadow_tick; larecomp.ini: shadows). 4096 by default, as on Windows: on the AYN Thor at 1080p, in the same battle
+     at 60 FPS, the GPU's median time per frame goes up 0.13 ms with it (0.02 ms in the field; the busy time the
+     driver reports, 2 % more in battle) and the shadows' edges at the characters' feet go from 2.0 to 1.0 pixels wide
+     (20 to 80 %); 8192 adds 0.17 ms in battle (against 2048, both with the GPU at 615 MHz) and nothing sharper at
+     1080p. The menu's impact line gives the Thor's numbers.
+  7. Snapdragon GSR 2 gets the right motion vectors (the Windows 0.54.0, for AMD FSR and frame generation there): they
+     are copied as soon as their pass ends (Unity's texture pool put another texture on their memory later in the frame:
+     on every other frame they held the scene's colors), the motion vector pass copies its vertices instead of reading
+     the ones the game is already rewriting for the next frame (a jumping Mario got vectors near zero or reversed), and
+     they are flipped to the scene's orientation (URP draws them upside down: a character's were in the wrong place). The
+     frame's camera is looked for after its pass begins, with up to 16 draws, so that GSR 2 sees a still camera as such.
+     LARECOMP_FSR_MV_COPY=0 and LARECOMP_FSR_MV_FLIP=0: as before.
+  8. Fades over the whole screen when it is wider than 16:9 (the Windows 0.49.7, with the addresses its 0.53.0
+     corrected; hle/movie_fit.c): the wipe into a battle and the fades drawn over a capture of the screen cover the
+     whole canvas. Its first version read the wrong object and could close the game when leaving Mushroom Castle (the
+     Windows issue #2); that one never came to Android, which gets the corrected one.
+  9. Anti-aliasing: SMAA by default (the Windows 0.54.0); a larecomp.ini that already says "antialias = off" keeps it.
+     The Thor holds 60 fps at 1080p with it (0.7.5).
+  10. With a mouse connected, its cursor hides by itself after 2 seconds without use while the menu is closed (the
+      Windows 0.53.0, its issue #6).
+  11. The FPS limit keeps Android's values, any from 30 to 240, with 144 and 165 in the menu: screen rates of phones,
+      which the game asks the screen for. The Windows port went to 150 and 180, for monitors with variable refresh. The
+      texts of the FPS limit and of the battle's say so.
+  12. The message for another version of the game says 1.0.0 without updates (the Windows 0.56.0: it said "1.0.0, 1.0.1
+      or 1.1.0", Link's Awakening's versions) and, on Android, what to copy again.
+  13. Tests and diagnostics from the Windows port (docs/debug-hooks.md): LARECOMP_BATTLE_TEST and LARECOMP_MINIGAME_TEST
+      start a battle or a minigame, LARECOMP_SHOT_STEPS saves the image at given logic steps of a battle,
+      LARECOMP_BATTLE_60, _GATES, _CLOCK60, _INTERP and _TURNS, LARECOMP_LOG_INTERP, _TURNS and _DT, LARECOMP_DT_SITES,
+      LARECOMP_STEP_DT, LARECOMP_SHADOW_RES, LARECOMP_SKIP_SHADOWMAP, LARECOMP_DUMP_MV, LARECOMP_LOG_COPIES and
+      LARECOMP_VK_SAVE_GLSL; tools/run_test.sh; the Spanish menu texts are rebuilt when runtime/ui/lang_es.inc changes.
+  14. The game's code (lasgame.so) has to be built again: the generator and tools/game_overrides.c changed, and an
+      earlier one is refused (its id).
+  Tested on the AYN Thor (Adreno 740, Android 13), the arm64 build at 1080p, with copies of a player's settings: Mushroom
+  Way's boss battle started from the field (LARECOMP_BATTLE_TEST) at 60 FPS - 60 logic steps a second, one per frame,
+  the bone turns at 1.00 logic steps per count - and with "Battles above 60 FPS" at 120 and the game at 21:9 - the four
+  gates ran and skipped (menus 159/0, events 8/0, late update 6063/3033, flows 840/260), the logic stayed at 60 steps
+  a second while the Thor drew about 86 FPS, and the fades covered the whole 1720x720 canvas. The quiz minigame held 60
+  while it lasted with the field at 120. A Toad's field shadow darkens the lit ground beside his feet by a third (0.8.6:
+  by 4%). GSR 2 ran with the motion vectors copied after their pass. The x86_64 build (the emulator's) compiles but
+  was not run; the released APK carries arm64 only, as before.
 
 0.10.0-alpha (2026-11-23) — everything in English, and the menu in English and Spanish
   1. The repository is now in English: code comments, log messages, scripts, file names and documents. The README is also in

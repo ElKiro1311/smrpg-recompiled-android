@@ -223,6 +223,12 @@
  "GPU: unos %s ms por imagen (medido: 0,2 ms a 3440x1440)."},
 {"GPU: about %s ms per frame (measured: 0.4 ms with 16x at 3440x1440).",
  "GPU: unos %s ms por imagen (medido: 0,4 ms con 16x a 3440x1440)."},
+{"GPU: about %s ms more per frame (measured in battle: 0.03 ms with 4096, 0.11 ms with 8192).",
+ "GPU: unos %s ms más por imagen (medido en combate: 0,03 ms con 4096 y 0,11 ms con 8192)."},
+{"GPU: about %s ms more per frame (measured in battle on the AYN Thor: 0.13 ms with 4096, 0.17 ms with 8192).",
+ "GPU: unos %s ms más por imagen (medido en combate en la AYN Thor: 0,13 ms con 4096 y 0,17 ms con 8192)."},
+{"Video memory and RAM: up to %s more each for the shadow map (in the scenes with 4 cascades).",
+ "Memoria de vídeo y RAM: hasta %s más cada una para el mapa de sombras (en las escenas con 4 cascadas)."},
 {"Game default: nothing.",
  "El del juego: nada."},
 {"Each new shader is prepared on the CPU once (then it stays in the disk cache). \"Wait\" stops the game meanwhile: "
@@ -331,6 +337,26 @@
  "Muestra las imágenes por segundo en la esquina superior derecha."},
 {"FPS limit",
  "Límite de FPS"},
+{"Battles above 60 FPS",
+ "Combates a más de 60 FPS"},
+{"Experimental: battles above 60 too (at the \"Battle FPS limit\" below), drawn smoothly between the console's 60 "
+ "steps a second, instead of at 60. If anything in a battle looks too fast or too slow, turn it off.",
+ "Experimental: los combates también a más de 60 (al «Límite de FPS en combate» de abajo), dibujados con suavidad "
+ "entre los 60 pasos por segundo de la consola, en vez de a 60. Si algo del combate se ve demasiado rápido o lento, "
+ "desactívalo."},
+{"How many frames per second the game draws: 60 is what the console does. Higher is smoother (144 and 165 for screens "
+ "of those rates). Battles, minigames and the world map run at 60, as on the console (battles can go higher with "
+ "\"Battles above 60 FPS\"). Frame generation multiplies them on screen.",
+ "Cuántas imágenes por segundo dibuja el juego: 60 es lo de la consola. Más alto, más fluido (144 y 165 para pantallas "
+ "de esas frecuencias). Los combates, los minijuegos y el mapa del mundo van a 60, como en la consola (los combates "
+ "pueden ir más rápido con «Combates a más de 60 FPS»). La generación de fotogramas las multiplica en pantalla."},
+{"Battle FPS limit",
+ "Límite de FPS en combate"},
+{"The frames per second of battles with \"Battles above 60 FPS\": a multiple of 60, so that each of the console's 60 "
+ "steps a second lasts the same number of frames. Pick one your screen can show (120 for a 120 Hz screen).",
+ "Las imágenes por segundo de los combates con «Combates a más de 60 FPS»: un múltiplo de 60, para que cada uno de los "
+ "60 pasos por segundo de la consola dure las mismas imágenes. Elige uno que tu pantalla pueda mostrar (120 para una "
+ "pantalla de 120 Hz)."},
 {"On (fill the screen)",
  "Sí, llenar la pantalla"},
 {"Off (16:9 with bars)",
@@ -446,6 +472,14 @@
  "Filtrado anisótropo"},
 {"Sharp textures when seen at an angle (floors, paths). 16x costs next to nothing on a current GPU.",
  "Texturas nítidas cuando se ven en ángulo (suelos, caminos). 16x apenas cuesta en una tarjeta actual."},
+{"Game default (2048)",
+ "La del juego (2048)"},
+{"Shadow resolution",
+ "Resolución de las sombras"},
+{"Size of the sun's shadow map: the shadows of the characters, the trees and the scenery, above all in battle. The "
+ "game uses 2048 and its shadows come out blurred; 4096 and 8192 make them sharper.",
+ "Tamaño del mapa de sombras del sol: las sombras de los personajes, los árboles y el escenario, sobre todo en "
+ "combate. El juego usa 2048 y sus sombras salen borrosas; 4096 y 8192 las hacen más nítidas."},
 {"In the background",
  "En segundo plano"},
 {"Shader compilation",
@@ -551,14 +585,6 @@
  " (Medido en una RX 9070 XT a 1080p: x2, 1,4 ms por imagen real; en modo rendimiento, 0,8; x3, 2,2.)"},
 {"Automatic (the system's)",
  "Automático (el del sistema)"},
-{"How many frames per second the game draws: 60 is what the console does. Higher is smoother. Battles always run at "
- "60, as on the console: their logic advances one step per frame, and going faster would throw timed hits, sound and "
- "animations out of step. Minigames and the world map run at 60 while they last (they count frames). With frame "
- "generation, 120 on screen.",
- "Cuántas imágenes por segundo dibuja el juego: 60 es lo de la consola. Más alto, más fluido. Los combates van "
- "siempre a 60, como en la consola: su lógica avanza un paso por imagen, y más rápido desfasaría los golpes a "
- "tiempo, el sonido y las animaciones. Los minijuegos y el mapa del mundo van a 60 mientras duran (cuentan "
- "fotogramas). Con la generación de fotogramas, 120 en pantalla."},
 {"The game's (smooth)",
  "La del juego (suave)"},
 {"The system's (less latency)",

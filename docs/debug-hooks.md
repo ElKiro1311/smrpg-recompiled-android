@@ -51,6 +51,7 @@ window at that frame to `build/window.png` and exits.
 | `LARECOMP_SHOT_PATH` | file path | Where `LARECOMP_WINDOW_SHOT` (and the start screen shot) is saved. Default `build/window.png`. |
 | `LARECOMP_EXIT_AFTER_SHOT` | 1 | Exit right after the `LARECOMP_WINDOW_SHOT` image is saved. |
 | `LARECOMP_SHOT_AT` | `frame,frame,...` (ascending) | Save the game image at each frame to `build/frames/frame_N.png`. |
+| `LARECOMP_SHOT_STEPS` | `from,to,every` | In battle, save the game image on the frame that reaches each logic step from `from` to `to`, every `every`, to `build/frames/step_N.png`: the same moment of a battle at any FPS limit (PNGs at a high resolution slow the game down: use a small window). |
 | `LARECOMP_SHOTS` | `frame,frame,...` | Save the window at each frame to `build/shots_<SHOT_ID>_<frame>.png` (a filmstrip of one run). |
 | `LARECOMP_SCREENSHOT_EVERY` | frames | Save the game image every N frames to `build/frame_N.png`. |
 | `LARECOMP_REBOOT_AT` | `frame:<seed>\|vanilla\|title,...` | At that frame, reboot in place into that randomizer seed or vanilla, or go back to the start screen. |
@@ -243,6 +244,11 @@ The per-GPU default switches are explained, with the GPUs they were tested on, i
 | `LARECOMP_VK_LEAN_USAGE` | 0 / 1 | Fewer image usage flags. Default on for integrated GPUs. |
 | `LARECOMP_VK_SMAA_STENCIL` | 0 / 1 | Stencil-masked SMAA. Default on for integrated GPUs. |
 | `LARECOMP_VK_RING_SYSMEM` | 1 | Put the upload ring in system memory (tests a GPU without resizable BAR). |
+| `LARECOMP_FSR_MV_COPY` | `0` | AMD FSR and Snapdragon GSR 2 read URP's motion vector texture itself, as before (by default a copy made as soon as their pass ends: Unity's texture pool puts another texture on that memory later in the frame). |
+| `LARECOMP_FSR_MV_FLIP` | `0` | The copy of the motion vectors as they are (by default turned upside down: URP draws them flipped against the scene). |
+| `LARECOMP_DUMP_MV` | frame | Save the motion vectors FSR / GSR 2 get, three frames from that one on, with their real values: `build/mv_<frame>.png` (red/green = 128 + x/y * `LARECOMP_DUMP_MV_SCALE`, default 20000), and the count of non-zero vectors and the largest in the log. |
+| `LARECOMP_LOG_COPIES` | `1` | Log the first 40 vertex and index ranges copied instead of read in place, and why. |
+| `LARECOMP_VK_SAVE_GLSL` | fragment code address (hex) | With `LARECOMP_DEBUG_FRAME`: save the translated GLSL of that program to `build/glsl_<address>_{vs,fs}.glsl`. |
 | `LARECOMP_VK_GPU_TIMER` | 0 | No GPU timer. Dynamic resolution then goes by frame times. |
 | `LARECOMP_VK_COUNTER` | `cpu`, `frozen`, `legacy` | How the game's GPU timing counters are filled. |
 | `LARECOMP_VK_PROF` | 1 | Log time per present stage. |
@@ -266,6 +272,23 @@ The per-GPU default switches are explained, with the GPUs they were tested on, i
 | `LARECOMP_SPIKE_EVERY` | frames | How often `LARECOMP_SPIKE_MS` stalls (default 60). |
 | `LARECOMP_SPIKE_FROM` | frame | First frame for spikes (default 2700). |
 | `LARECOMP_TICK_SCALE` | number | Scale the game's clock (default 1). |
+| `LARECOMP_BATTLE_FIX` | `0` | Battles as the game asks: one logic step per image at the FPS limit (the battle runs fast above 60 — the old behaviour, for comparison). |
+| `LARECOMP_BATTLE_FPS` | `30` | The debug battle mode: vsync forced to 60 Hz in battle and two logic steps per image (as the game's own 30 fps debug mode). |
+| `LARECOMP_BATTLE_TURNS` | `0` | (With `LARECOMP_BATTLE_60=0`.) The battle logic paced, but the characters' bone turns (head, upper body) counted once per image as the game does (they run fast above 60 — the old behaviour, for comparison). |
+| `LARECOMP_LOG_TURNS` | `1` | A `[turn]` line for each finished bone turn in battle: its counts, the logic steps and ms it took (one step per count at any FPS limit). |
+| `LARECOMP_BATTLE_TEST` | `<frame>:<encounter>,...` | (Tests, up to 16) at each frame (`Time.frameCount`) start that battle from the field with `FieldSystem.StartBattle(encounter id)`, as the game's own battle debug menus do but without their checks: any encounter in `data_tbl/encounter.tbl`, bosses too (e.g. 7-12 Mushroom Way's, 2006 its boss, 2007 Bandit's Way's boss, 2010 Kero Sewers'). A `[battle] test` line says how many were read and what was ignored. Seen: 2006 goes back to the field as usual; 2007, once won, throws in its field script (the field characters of its event are missing) and 2010 throws in its own battle event, both with or without the interpolation: test limits, not port bugs. |
+| `LARECOMP_BATTLE_60` | `0` / `1` | Overrides the menu's "Battles above 60 FPS" (0: on, 1: off). On: battles at the FPS limit, as in the Windows port's 0.55.0 to 0.56.1 (the logic paced at 60 steps per second and drawn between its steps; parts of the battle still ran fast, its issue #5). By default the vsync is at 60 Hz while a battle lasts, as on the console; `LARECOMP_BATTLE_TURNS`, `LARECOMP_BATTLE_INTERP` and `LARECOMP_LOG_INTERP` apply with it. The `[battle] ends` line counts the frames paced, and those without a step and with two or more (at 60 Hz, almost none: those with two are stalls caught up). |
+| `LARECOMP_BATTLE_GATES` | `0` or letters | Battles above 60 FPS: which of the gates (the Windows port's 0.57.0, `runtime/hle/battle_rate.c`) make what the game runs once per drawn frame go by logic step: `m` the command menus, `e` the events' check, `l` what follows another object, `f` the battle's flows (the coroutines that move it on between actions) (by default all four, `melf`; `0` none, as in its 0.56.2). The `[battle] ends` line counts the calls each gate let through and skipped. |
+| `LARECOMP_BATTLE_CLOCK60` | `0` | At the battle's 60 Hz vsync, pace the logic steps on the time Update runs at, as before the Windows port's 0.56.2 (a frame could get no step and the next two), instead of on the vsync's clock (one step per frame). |
+| `LARECOMP_BATTLE_INTERP` | `0` | (With `LARECOMP_BATTLE_60=0`.) Above 60 FPS, what the battle logic moves (characters, effects, afterimages, camera) only moves on the images with a logic step, as before (no drawing between steps; the pacing back on the time Update runs at). |
+| `LARECOMP_LOG_INTERP` | `1` | (With `LARECOMP_BATTLE_60=0`.) In battle above 60 FPS: an `[interp]` line per image (logic steps, how far towards the next one, the camera's and the characters' positions as the logic left them and as drawn) and a summary at the end of each battle. |
+| `LARECOMP_MINIGAME_60` | `0` | Minigames and the world map at the FPS limit, as before the Windows port's 0.55.1 (they count frames: too fast above 60). By default the vsync is at 60 Hz while one runs; `[minigame]` lines log each start and end, and `[field]` the mode of the field's own time step. |
+| `LARECOMP_MINIGAME_TEST` | `<frame>:<type>,<frame>` | (Tests) at the first frame (`Time.frameCount`) create that minigame through `MiniGameController.ProcessScriptCommand(type, 0)` (350: the quiz; nothing runs it) and at the second clear `MiniGameController.Instance`, as its end does. |
+| `LARECOMP_DT_SITES` | `1` | In battle, every 10 s a `[dtsite]` line per place in the game's code that reads Unity's `deltaTime` or `unscaledDeltaTime` (its return address), inside a paced logic step or once per frame: how many reads and their average value. |
+| `LARECOMP_STEP_DT` | `0` | The battle's logic steps read Unity's frame time as it is, not 1/60 s (as in the first test of the Windows port's 0.57.0), for comparison. |
+| `LARECOMP_LOG_DT` | `1` | Once a second, a `[dt]` line: Unity's `Time.deltaTime` and `unscaledDeltaTime` averaged over the frames since the previous one, against the real time per frame. |
+| `LARECOMP_SHADOW_RES` | pixels | The size of the sun's shadow map (256 to 8192), whatever the "Shadow resolution" setting says; a `[shadow]` line logs each change of the shadow settings URP reads (size, distance, cascades, soft shadows). |
+| `LARECOMP_SKIP_SHADOWMAP` | `1` | Nothing drawn into the sun's shadow map (the depth-only pass 2048 wide or more): no real-time shadows. |
 | `LARECOMP_INTERP` | `on`, `off` (or `0`), `measure` | Override the frame generation setting. `measure` logs and matches without extra images. |
 | `LARECOMP_INTERP_HZ` | Hz | Use this display refresh rate for frame generation instead of the one reported. |
 | `LARECOMP_PCORE` | 0 | Linux / Windows: no pinning to performance cores. |

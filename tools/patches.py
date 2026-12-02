@@ -940,3 +940,109 @@ HOOKS = {
     SHAPE_SIM_SITES[1]: (0xaa0003e1, (A.SHAPE_SIM_SKIP_1,), 'mov x1, x0: a PhysX shape change, no update without its simulation object (#314)'),
     EFFECT_BONE_SITE: (0xf9402ac0, (A.EFFECT_BONE_SKIP,), 'ldr x0, [x22, #0x50]: a bone-following effect without its bone, at the actor instead (#349)'),
 }
+
+
+# ---- SMRPG (the instruction patches above are Link's Awakening's: gen.py uses SMRPG_PATCHES for this game) ----
+# (SMRPG Android) The sites below are the usual addresses (the Switch's, as on PC). On arm64 the code is generated for
+# the game moved down in memory (runtime/guest_addr.h; gen.py --name-shift): gen.py looks these patches up at the site
+# minus NAME_SHIFT, which it sets here, and they find their tables' entries at the address they get plus NAME_SHIFT. The
+# return addresses they write (a + 4) and the site they pass are those of the generated code (moved, as GADDR() gives
+# them in the runtime); the functions they call keep their usual names (f_<usual address>).
+NAME_SHIFT = 0
+# The battle's gates (runtime/hle/battle_rate.c, tools/game_overrides.c ov_battle_gate): above 60 Hz the calls the game
+# makes once per drawn frame to the command menus (BattleMenuManager.update, main 0x7001ecfc70) and to the events' check
+# (BattleEvent.is_exec_event, main 0x7001d153c0) run only on frames with a logic step, and BattleMotion.late_update (main
+# 0x7001bfd2f0, characters and effects that follow another object) returns at its entry on the others. Each site asserts
+# its instruction word: a call (bl) to that function, or that function's first instruction.
+SMRPG_GATE_CALLS = {
+    # site: (word, target, gate site number) - the four calls to BattleMenuManager.update
+    0x70019506f0: (0x9415fd60, 0x7001ecfc70, 0),   # LevelUp.<update_level_up>
+    0x7001cddd98: (0x9407c7b6, 0x7001ecfc70, 1),   # BattleManager.<EscapeFlow>
+    0x7001ce0804: (0x9407bd1b, 0x7001ecfc70, 2),   # BattleManager.<PcFlow> (the command menus)
+    0x7001e21ed4: (0x9402b767, 0x7001ecfc70, 3),   # BattleManager.<ResultFlow>
+    # the seven calls to BattleEvent.is_exec_event, from the turn flows
+    0x7001ce10bc: (0x9400d0c1, 0x7001d153c0, 10),
+    0x7001ce1308: (0x9400d02e, 0x7001d153c0, 11),
+    0x7001e20a10: (0x97fbd26c, 0x7001d153c0, 12),
+    0x7001e20d44: (0x97fbd19f, 0x7001d153c0, 13),
+    0x7001e23194: (0x97fbc88b, 0x7001d153c0, 14),
+    0x7001e23248: (0x97fbc85e, 0x7001d153c0, 15),
+    0x7001e23800: (0x97fbc6f0, 0x7001d153c0, 16),
+}
+SMRPG_GATE_ENTRY = 0x7001bfd2f0  # BattleMotion.late_update: str d10, [sp, #-0x50]!
+# The battle's flows: coroutines (MoveNext of the compiler's iterator classes, <>2__current at +0x18 in every one of
+# them, dump.cs) that Unity resumes once per drawn frame, and that move the battle on a "yield return null" at a time:
+# at 180 FPS a third of the console's frame each, and the waits between the actions (the turns' start and end, the
+# enemies' turn, the results) went by a third faster (measured: a round of the Paratroopa battle in 3.0 s against 4.0 s
+# at 60, the same presses). On a frame without a logic step their MoveNext returns true at its entry, with Current null
+# (Unity resumes it on the next frame). Each entry asserts its first instruction word (none of them a branch).
+SMRPG_GATE_FLOWS = {
+    0x7001cdd420: 0xa9bc7bfd,  # BattleManager.<EnemyFlow>d__4
+    0x7001cdd7e0: 0xd10103ff,  # BattleManager.<enemy_action>d__5
+    0x7001cddc00: 0xd10143ff,  # BattleManager.<EscapeFlow>d__6
+    0x7001cdde40: 0xa9be7bfd,  # BattleManager.<EventFlow>d__9
+    0x7001cdf120: 0xa9bc7bfd,  # BattleManager.<LuckyFlow>d__28
+    0x7001cdf7d0: 0xa9be7bfd,  # BattleManager.<UiLuckyEggShuffle>d__31
+    0x7001cdf8e0: 0xa9bd7bfd,  # BattleManager.<UiLuckyEggOpenAndClose>d__32
+    0x7001cdfaa0: 0xd102c3ff,  # BattleManager.<LvupFlow>d__37
+    0x7001cdfc40: 0xd103c3ff,  # BattleManager.<UiLvupFlow>d__39
+    0x7001ce03b0: 0xa9bb7bfd,  # BattleManager.<PcFlow>d__41
+    0x7001ce0af0: 0xd10103ff,  # BattleManager.<pc_action>d__42
+    0x7001ce1060: 0xa9bc7bfd,  # BattleManager.<PostActFlow>d__61
+    0x7001ce12c0: 0xa9bd7bfd,  # BattleManager.<PostTurnFlow>d__64
+    0x7001e20990: 0xa9bd7bfd,  # BattleManager.<PreActFlow>d__65
+    0x7001e20ce0: 0xa9be7bfd,  # BattleManager.<PreTurnFlow>d__66
+    0x7001e20ec0: 0xd102c3ff,  # BattleManager.<ResultFlow>d__67
+    0x7001e22f50: 0xd10143ff,  # BattleManager.<BattleStart>d__116
+    0x7001e23930: 0xa9bd7bfd,  # BattleManager.<turn_end_check>d__117
+    0x7001e23a90: 0xa9bc7bfd,  # BattleManager.<next_turn>d__118
+    0x7001cdc880: 0xd10143ff,  # BattleManager.<AppearAnimation>d__0
+    0x7001e29df0: 0xd10103ff,  # BattleManager.<BattleStart_mb>d__374 (the monster book's battles)
+    0x7001e2b430: 0xd101c3ff,  # BattleManager.<EnemyFlow_mb>d__383
+    0x7001e2ba60: 0xd10103ff,  # BattleManager.<enemy_action_mb>d__384
+    0x7001bf2630: 0xd10143ff,  # BattleEvent.<update>d__66
+    0x7001bf3110: 0xa9bb7bfd,  # BattleEvent.<pc_motion_change_before_event>d__85
+    0x7001bf3ba0: 0xa9bc7bfd,  # BattleEvent.<pc_motion_change_after_event>d__86
+}
+
+
+def _gate_call(gen, a):
+    word, target, site = SMRPG_GATE_CALLS[a + NAME_SHIFT]
+    w = struct.unpack_from('<I', gen.nso.image, a - gen.base)[0]
+    assert w == word, hex(w)
+    return ('{ void f_%x(Cpu *); extern int ov_battle_gate(Cpu *, int, uint64_t); '
+            'extern void ov_battle_gate_done(Cpu *, int, int); '
+            'int g_ = ov_battle_gate(c, %d, %#xull); if (g_) { c->x[30] = %#xull; f_%x(c); } '
+            'ov_battle_gate_done(c, %d, g_); }'
+            '  /* %#x: bl %#x (a battle gate: tools/game_overrides.c ov_battle_gate) */'
+            % (target, site, a, a + 4, target, site, a, target))
+
+
+def _gate_ins(gen, a):
+    # the entry's own instruction, after the gate: C ('op'), or (SMRPG Android) inline assembly ('asm') where the
+    # generator runs the guest's FP/SIMD as such (--simd asm, arm64: the gate entry's str d10, and the flows whose
+    # first instruction stores d registers). Never a branch: render_single needs no jumps for it.
+    ins = gen.lift(a)
+    assert ins.kind in ('op', 'asm'), ins.kind
+    return ' '.join(gen.render_single(ins, a, None, set()))
+
+
+def _gate_entry(gen, a):
+    w = struct.unpack_from('<I', gen.nso.image, a - gen.base)[0]
+    assert w == 0xfc1b0fea, hex(w)  # str d10, [sp, #-0x50]!
+    return ('{ extern int ov_battle_gate(Cpu *, int, uint64_t); if (!ov_battle_gate(c, 20, %#xull)) return; } %s'
+            '  /* %#x: str d10, [sp, #-0x50]! (BattleMotion.late_update: a battle gate) */' % (a, _gate_ins(gen, a), a))
+
+
+def _gate_flow(gen, a):
+    w = struct.unpack_from('<I', gen.nso.image, a - gen.base)[0]
+    assert w == SMRPG_GATE_FLOWS[a + NAME_SHIFT], hex(w)
+    return ('{ extern int ov_battle_gate(Cpu *, int, uint64_t); if (!ov_battle_gate(c, 30, %#xull)) '
+            '{ ST64(c->x[0] + 0x18ull, 0ull); c->x[0] = 1; return; } } %s'
+            '  /* %#x: a battle flow\'s MoveNext (a battle gate: on a frame without a step, true with Current null) */'
+            % (a, _gate_ins(gen, a), a))
+
+
+SMRPG_PATCHES = {a: _gate_call for a in SMRPG_GATE_CALLS}
+SMRPG_PATCHES[SMRPG_GATE_ENTRY] = _gate_entry
+SMRPG_PATCHES.update({a: _gate_flow for a in SMRPG_GATE_FLOWS})

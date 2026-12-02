@@ -99,10 +99,22 @@ tested and what is known about the game.
   imposed by Windows (LAS Recomp #337) unicorn brings the process down: the installer reopens itself with CFG turned off
   by the process creation policy (to test it: `tools/installer/with_cfg.c` starts a program with CFG forced). To test
   the net: `SMRPG_BUILD_TEST_FAIL=<chunk>:1` (access to 0) or `:2` (stack).
+- **Android 0.11.0-alpha** ([`CHANGELOG-ANDROID.txt`](CHANGELOG-ANDROID.txt)): the Windows port's fixes up to its
+  0.57.0-beta that run here. Battles paced as there (the bone turns per logic step, the steps on the vsync's clock) and
+  Video > "Battles above 60 FPS" (experimental: drawn between the logic's steps, with the menus, the events' check,
+  BattleMotion's late update and the battle's flows gated to the steps by the generator's first SMRPG patches,
+  `tools/patches.py`, which on arm64 are looked up at the usual addresses); minigames and the world map at 60 Hz; the
+  characters' field shadows (S2R SR_Y_DIRECTION is +1 with this game's upper-left window origin); "Shadow resolution"
+  (4096 by default: +0.13 ms a frame in battle on the Thor, the shadows' edges half as wide); the motion vectors GSR 2
+  reads (copied when their pass ends, their vertices copied, flipped); the fades over the whole canvas on screens wider
+  than 16:9 (`runtime/hle/movie_fit.c`). On the Thor a battle above 60 FPS only shows above 60 if Android's display
+  settings allow that rate (with its peak at 60 Hz the display stayed at 60).
 - Above 60 FPS: in gameplay the game is time-based (movement runs the same at 240 as at 60). Battles are not: their
   logic (BattleManager.update_common) takes one 1/60 s step per frame and at 240 FPS it ran four times faster than their
-  animations and sound; since 0.46.0 the vsync ticks at 60 Hz while a battle lasts, and the minigames and the world map
-  hold it there too while they last (several of them count frames: `runtime/hle/minigame_rate.c`). Scripted input
+  animations and sound; since 0.46.0 the vsync ticks at 60 Hz while a battle lasts (Video > "Battles above 60 FPS",
+  experimental, draws them at their own limit with the logic at 60 steps a second: `runtime/hle/battle_rate.c`), and
+  the minigames and the world map hold it there too while they last (several of them count frames:
+  `runtime/hle/minigame_rate.c`). Scripted input
   (`LARECOMP_INPUT`) goes by frames: at 240 FPS its numbers have to be multiplied by 4 (not in battle, nor in a
   minigame).
 - IL2CPP names (classes, methods and their addresses in main): Il2CppDumper 6.7.46 on `extracted/exefs/main` and

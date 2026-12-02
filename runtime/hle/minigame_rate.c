@@ -6,12 +6,11 @@
 // parts of Booster Hill (BuckySlopeBeetle*, its camera, its clouds) reads Unity's time - checked over all their methods
 // in the generated code (Time.deltaTime, time, frameCount and the rest, and the field's own step, FieldSystem's) - and
 // the world map, a minigame too (MiniGameMap, type 500), walks Mario between its points by counting frames
-// (WorldMap.<Move>: a counter + 1 per frame against 15 and 20). Above 60 FPS they would run too fast, as the battles
-// did before the vsync went to 60 Hz while they last (hle/battle_rate.c). So while a minigame runs -
-// MiniGameController.Instance is set: the field script's ProcessScriptCommand(type, 0) creates it
-// (MiniGameInitializer.CreateInstance) and (type, 1) ends it and clears it; tools/game_overrides.c reads it once per
-// frame - the vsync ticks at 60 Hz, as on the console (hle/vi.c); frame generation still multiplies what is drawn.
-// LARECOMP_MINIGAME_60=0: as before (the minigames at the FPS limit).
+// (WorldMap.<Move>: a counter + 1 per frame against 15 and 20). At 180 FPS they would run three times as fast, as the
+// battles did (the Windows port's issue #5). So while a minigame runs - MiniGameController.Instance is set: the field
+// script's ProcessScriptCommand(type, 0) creates it (MiniGameInitializer.CreateInstance) and (type, 1) ends it and
+// clears it; tools/game_overrides.c reads it once per frame - the vsync ticks at 60 Hz, as on the console (hle/vi.c);
+// frame generation still multiplies what is drawn. LARECOMP_MINIGAME_60=0: as before (the minigames at the FPS limit).
 // A safety net: the field script runs the minigame's Update every frame (ScriptCommandClass.cmd_update_mini_game,
 // rt_minigame_update); an Instance that nothing has updated for 30 s (one the script never ended, if that can happen)
 // no longer holds the vsync at 60 Hz, until its updates come back.

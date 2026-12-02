@@ -280,6 +280,8 @@ $(GAMELIB): $(GEN_OBJ) | $(EXE)
 $(B)/rt/ui/%.o: runtime/ui/%.mm $(RT_HDRS)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $(UIFLAGS) -c $< -o $@
+# (the Spanish texts: an incremental build kept the old ones after lang_es.inc changed)
+$(B)/rt/ui/tr.o: runtime/ui/lang_es.inc
 
 $(B)/imgui/%.o: $(IMGUI)/%.cpp
 	@mkdir -p $(dir $@)

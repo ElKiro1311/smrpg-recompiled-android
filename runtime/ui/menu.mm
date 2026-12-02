@@ -645,7 +645,7 @@ struct Impact {
     }
 };
 enum { IM_NONE, IM_OUTRES, IM_FPS, IM_WIDE, IM_RES, IM_AA, IM_FSRMODE, IM_FSRVER, IM_FG, IM_FGVER, IM_SS, IM_SHARP,
-       IM_ANISO, IM_SHADERS, IM_TEXDETAIL, IM_TEXHD, IM_TEXDUMP, IM_HDR, IM_LSFG };
+       IM_ANISO, IM_SHADERS, IM_TEXDETAIL, IM_TEXHD, IM_TEXDUMP, IM_HDR, IM_LSFG, IM_SHADOWS };
 static void impact_for(int which, Impact &im) {
     const PerfNow *n = g_pm;
     double P = n->px > 0 ? n->px : 1, k = P / 2.39, B = frame_budget_ms();
@@ -886,6 +886,35 @@ static void impact_for(int which, Impact &im) {
         if (g_settings.aniso) im.set(PM_GPU, "+%s ms", num(ms, 1));
         if (g_settings.aniso) im.add("GPU: about %s ms per frame (measured: 0.4 ms with 16x at 3440x1440).", num(ms, 1));
         else im.add("Game default: nothing.");
+        break;
+    }
+    case IM_SHADOWS: {  // (measured in battle on the test PC: +0.03 ms with 4096, +0.11 with 8192, at any resolution:
+                        // the shadow map's size doesn't depend on the window's. Memory: 4 bytes a texel, a square
+                        // atlas in the scenes with 4 cascades - with 8192, +250 MB of video memory and +210 MB of RAM
+                        // measured, the game's own copy of it. Android: on the AYN Thor at 1080p, the median of the
+                        // GPU timer in the same battle at 60 fps, +0.13 ms with 4096 and +0.17 with 8192)
+        int r = g_settings.shadows;
+        if (!r) {
+            im.add("Game default: nothing.");
+            break;
+        }
+#ifdef __ANDROID__
+        double ms = r >= 8192 ? 0.17 : 0.13;
+#else
+        double ms = r >= 8192 ? 0.11 : 0.03;
+#endif
+        double vb = ((double)r * r - 2048.0 * 2048.0) * 4;
+        im.lv[PM_GPU] = gpu_lv(ms), im.lv[PM_VRAM] = vram_lv(vb);
+        im.set(PM_GPU, "+%s ms", num(ms, 2)), im.set(PM_VRAM, "+%s", mem(vb)), im.set(PM_RAM, "+%s", mem(vb));
+#ifdef __ANDROID__
+        im.add("GPU: about %s ms more per frame (measured in battle on the AYN Thor: 0.13 ms with 4096, 0.17 ms "
+               "with 8192).", num(ms, 2));
+#else
+        im.add("GPU: about %s ms more per frame (measured in battle: 0.03 ms with 4096, 0.11 ms with 8192).",
+               num(ms, 2));
+#endif
+        im.add("Video memory and RAM: up to %s more each for the shadow map (in the scenes with 4 cascades).",
+               mem(vb));
         break;
     }
     case IM_SHADERS:
@@ -1170,16 +1199,18 @@ static void tab_display_smrpg(void) {
     opt_toggle("Show FPS", &g_settings.show_fps, false,
                with_impact(IM_NONE, "Shows the frames per second in the top right corner."));
     {
+        // (SMRPG Android) 144 and 165 for phones' screens of those rates, which vk_pacing.c asks for the game's rate
+        // (the Windows port has 150 and 180 instead, for monitors with variable refresh). Battles have their own: 60,
+        // or a multiple of 60 below ("Battle FPS limit"), so that every logic step lasts the same number of frames.
         static const char *fl[] = {"30", "60", "90", "120", "144", "165", "240"};
         static const int flv[] = {30, 60, 90, 120, 144, 165, 240};
         int fi = 1;
         for (int i = 0; i < 7; i++) if (flv[i] == g_settings.fps_limit) fi = i;
         if (opt_choice("FPS limit", &fi, fl, 7, 1, with_impact(IM_FPS,
-                       "How many frames per second the game draws: 60 is what the console does. Higher is smoother. "
-                       "Battles always run at 60, as on the console: their logic advances one step per frame, and "
-                       "going faster would throw timed hits, sound and animations out of step. Minigames and the "
-                       "world map run at 60 while they last (they count frames). With frame generation, 120 on "
-                       "screen."), false))
+                       "How many frames per second the game draws: 60 is what the console does. Higher is smoother "
+                       "(144 and 165 for screens of those rates). Battles, minigames and the world map run at 60, as "
+                       "on the console (battles can go higher with \"Battles above 60 FPS\"). Frame generation "
+                       "multiplies them on screen."), false))
             g_settings.fps_limit = flv[fi];
     }
 #ifdef __ANDROID__
@@ -1194,6 +1225,23 @@ static void tab_display_smrpg(void) {
             g_settings.match_refresh = mi == 0;
     }
 #endif
+    // (SMRPG) battles at the FPS limit: their logic stays at 60 steps a second and what it moves is drawn between steps;
+    // the menus, the events' checks and what follows another object go by step too (hle/battle_rate.c, the gates)
+    opt_toggle("Battles above 60 FPS", &g_settings.battles_above_60, false, with_impact(IM_NONE,
+               "Experimental: battles above 60 too (at the \"Battle FPS limit\" below), drawn smoothly between the "
+               "console's 60 steps a second, instead of at 60. If anything in a battle looks too fast or too slow, "
+               "turn it off."));
+    if (g_settings.battles_above_60) {  // (SMRPG) a multiple of 60: every logic step, the same number of frames
+        static const char *bl[] = {"120", "180", "240"};
+        static const int blv[] = {120, 180, 240};
+        int bi = 0;
+        for (int i = 0; i < 3; i++) if (blv[i] == g_settings.battle_fps_limit) bi = i;
+        if (opt_choice("Battle FPS limit", &bi, bl, 3, 0, with_impact(IM_NONE,
+                       "The frames per second of battles with \"Battles above 60 FPS\": a multiple of 60, so that each "
+                       "of the console's 60 steps a second lasts the same number of frames. Pick one your screen can "
+                       "show (120 for a 120 Hz screen)."), false))
+            g_settings.battle_fps_limit = blv[bi];
+    }
     {
         static const char *wide[] = {"On (fill the screen)", "Off (16:9 with bars)"};
         char d[700];
@@ -1406,6 +1454,17 @@ static void tab_display_smrpg(void) {
                        with_impact(IM_ANISO, "Sharp textures when seen at an angle (floors, paths). 16x costs next to "
                                              "nothing on a current GPU."), false))
             g_settings.aniso = afv[ai];
+    }
+    {
+        static const char *sh[] = {"Game default (2048)", "4096", "8192"};
+        static const int shv[] = {0, 4096, 8192};
+        int si = 0;
+        for (int i = 0; i < 3; i++) if (shv[i] == g_settings.shadows) si = i;
+        if (opt_choice("Shadow resolution", &si, sh, 3, 1,
+                       with_impact(IM_SHADOWS, "Size of the sun's shadow map: the shadows of the characters, the trees "
+                                               "and the scenery, above all in battle. The game uses 2048 and its "
+                                               "shadows come out blurred; 4096 and 8192 make them sharper."), false))
+            g_settings.shadows = shv[si];
     }
     {
         static const char *sw[] = {"In the background", "Wait", "Balanced"};
