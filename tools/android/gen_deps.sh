@@ -32,10 +32,22 @@ ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 S=$ROOT/../descargas
 P=$ROOT/../deps/arm64-v8a/gen
 W=$ROOT/../deps/build-gen
-rm -rf "$W" && mkdir -p "$W" "$P/lib"
+rm -rf "$W" && mkdir -p "$W/tmp" "$P/lib"
+# clang (UCRT64) refuses MSYS paths in TMP/TEMP/TMPDIR ("unable to make temporary file"): native ones, and existing
+# (this script removes $W at startup, so it owns them)
+TEMP=$(cygpath -m "$W/tmp") && export TEMP
+TMP="$TEMP" TMPDIR="$TEMP"
 
 SDK=${ANDROID_SDK:?ANDROID_SDK missing (local.env)}
 NDK=${NDK:-$SDK/ndk/29.0.14206865}
+# The NDK's sysroot goes into compile flags as a word list (the qemu-style configure of unicorn splits them on
+# spaces), so the NDK's own path must have no spaces: a junction when it does (Windows TEMP is safe)
+LOCALAPPDATA=${LOCALAPPDATA:-C:\\Users\\$(whoami)\\AppData\\Local}
+case "$(cygpath -m "$NDK")" in *[[:space:]]*)
+    NDKJ=$(cygpath -m "$LOCALAPPDATA")/Temp/msrpg-ndk
+    [ -d "$NDKJ" ] || powershell.exe -NoProfile -Command "New-Item -ItemType Junction -Path '$(cygpath -w "$LOCALAPPDATA")\\Temp\\msrpg-ndk' -Target '$(cygpath -w "$NDK")' | Out-Null"
+    NDK=$NDKJ ;;
+esac
 CMAKE_DIR=$SDK/cmake/4.1.2/bin
 API=33
 JOBS=${JOBS:-4}  # (the PC's rule: -j4, low priority)
@@ -65,7 +77,9 @@ os.makedirs(d, exist_ok=True)
 tf = tarfile.open(t)
 members = tf.getmembers()
 def strip(name):
-    parts = [p for p in name.split('/') if p not in ('', '.')]
+    if name.startswith('./'):
+        name = name[2:]  # (the leading ./ belongs to the first component, as GNU tar's --strip-components)
+    parts = [p for p in name.split('/') if p]
     if len(parts) > int(s):
         parts = parts[int(s):]  # (drop the archive's top dir; a relative link target stays relative)
     return '/'.join(parts)
@@ -74,18 +88,23 @@ for m in members:
     if m.issym() or m.islnk():
         links[strip(m.name)] = strip(m.linkname)
     else:
+        m.name = strip(m.name)  # (tarfile.extract uses the member's own name: rename it to the stripped one)
         tf.extract(m, d, set_attrs=False)
 tf.close()
 pending = dict(links)
 while pending:
     made = False
     for name, target in list(pending.items()):
-        src = os.path.join(d, target)
         if name == target:
             del pending[name]  # (a self-link: nothing to copy)
             made = True
-        elif os.path.isfile(src):
-            dst = os.path.join(d, name)
+            continue
+        dst = os.path.join(d, name)
+        src = os.path.join(d, target)
+        if not os.path.isabs(target):
+            # (a relative link target: relative to the link's own folder, not to the extraction root)
+            src = os.path.normpath(os.path.join(os.path.dirname(dst), target))
+        if os.path.isfile(src):
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             shutil.copyfile(src, dst)
             del pending[name]
@@ -108,7 +127,7 @@ fetch https://ziglang.org/download/0.17.0/zig-aarch64-linux-0.17.0.tar.xz \
 
 # Python: libpython and the standard library (no tests, idle, tkinter, ensurepip), and the launcher
 if [ ! -f "$P/python/libpymain.so" ]; then
-    unpack python-3.14.8-aarch64-linux-android.tar.gz py
+    unpack python-3.14.8-aarch64-linux-android.tar.gz py 0  # (no top dir: every member is ./prefix/...)
     rm -rf "$P/python" && mkdir -p "$P/python/lib"
     cp "$W/py/prefix/lib/libpython3.14.so" "$P/python/"
     cp -R "$W/py/prefix/lib/python3.14" "$P/python/lib/"
@@ -138,11 +157,23 @@ if [ ! -f "$P/lib/libunicorn.so" ]; then
     mkdir -p "$W/bin"
     printf '#!/bin/sh\nexit 1\n' > "$W/bin/pkg-config" && chmod 755 "$W/bin/pkg-config"
     sed -i.orig 's/^int128=no$/int128=yes/' "$W/unicorn/qemu/configure"
-    PATH="$(cygpath -m "$W/bin"):$CMAKE_DIR:$PATH" runcmake -S "$(cygpath -m "$W/unicorn")" -B "$(cygpath -m "$W/unicorn/build")" "${CMAKE_FLAGS[@]}" \
+    # and it refuses Windows paths ("main directory cannot contain spaces nor colons": every drive path has a colon);
+    # CMake passes quoted paths, the rest of the script copes
+    sed -i.orig2 's/grep -q "\[\[:space:\]:\]"/false/' "$W/unicorn/qemu/configure"
+    # and it runs the compiler unquoted ($compiler "$@"): with a space in the path every test fails, so __int128
+    # goes undetected and the build breaks (typedef redefinition in qemu/int128.h); quote it everywhere
+    sed -i.orig3 's/\$compiler "\$@"/"$compiler" "$@"/g' "$W/unicorn/qemu/configure"
+    # The whole build runs through a junction with no spaces: the configure script expands paths unquoted and
+    # chokes on any space ("line 70: D:/My: Is a directory" under D:/My Games), so its __int128 test fails: the build breaks
+    LOCALAPPDATA=${LOCALAPPDATA:-C:\\Users\\$(whoami)\\AppData\\Local}
+    UJ=$(cygpath -m "$LOCALAPPDATA")/Temp/msrpg-ub
+    [ -d "$UJ" ] || powershell.exe -NoProfile -Command "New-Item -ItemType Junction -Path '$(cygpath -w "$LOCALAPPDATA")\\Temp\\msrpg-ub' -Target '$(cygpath -w "$W/unicorn")' | Out-Null"
+    PATH="$(cygpath -m "$W/bin"):$CMAKE_DIR:$PATH" runcmake -S "$UJ" -B "$UJ/build" "${CMAKE_FLAGS[@]}" \
         -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DUNICORN_ARCH=aarch64 -DUNICORN_BUILD_TESTS=OFF -DUNICORN_INSTALL=OFF \
+        -DUNICORN_LEGACY_STATIC_ARCHIVE=OFF \
         -DBUILD_SHARED_LIBS=ON
-    runcmake --build "$W/unicorn/build" -j"$JOBS"
-    cp -L "$(ls "$W"/unicorn/build/libunicorn.so* | head -1)" "$P/lib/libunicorn.so"
+    runcmake --build "$UJ/build" -j"$JOBS"
+    cp -L "$(ls "$UJ"/build/libunicorn.so* | head -1)" "$P/lib/libunicorn.so"
 fi
 
 # lz4
@@ -157,6 +188,10 @@ for f in "$P"/lib/*.so; do "$STRIP" --strip-unneeded "$f"; done
 
 # the bindings: capstone's and unicorn's (pure Python, ctypes), lz4.block (tools/android/gen/lz4)
 if [ ! -d "$P/site/unicorn" ]; then
+    # (the source trees may be gone: the library steps skip when their output exists, and this script
+    # empties $W at startup — the bindings' pure-Python sources come straight from the tarballs)
+    [ -d "$W/capstone/bindings/python/capstone" ] || unpack capstone-5.0.7.tar.gz capstone
+    [ -d "$W/unicorn/bindings/python/unicorn" ] || unpack unicorn-2.1.4.tar.gz unicorn
     rm -rf "$P/site" && mkdir -p "$P/site"
     cp -R "$W/capstone/bindings/python/capstone" "$P/site/"
     cp -R "$W/unicorn/bindings/python/unicorn" "$P/site/"

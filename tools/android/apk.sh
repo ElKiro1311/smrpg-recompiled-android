@@ -89,10 +89,10 @@ case " $ABIS " in *" arm64-v8a "*)
     if [ -f ../deps/arm64-v8a/gen/python/libpymain.so ]; then
         bash tools/android/gen_zip.sh "$W/assets/gen.zip"
         DSRC=../descargas
-        tar -xzOf "$DSRC/capstone-5.0.7.tar.gz" capstone-5.0.7/LICENSE  > "$L/Capstone-LICENSE.txt"
-        tar -xzOf "$DSRC/unicorn-2.1.4.tar.gz" unicorn-2.1.4/LICENSE    > "$L/Unicorn-GPLv2-LICENSE.txt"
+        tar -xzOf "$DSRC/capstone-5.0.7.tar.gz" capstone-5.0.7/LICENSE.TXT > "$L/Capstone-LICENSE.txt"
+        tar -xzOf "$DSRC/unicorn-2.1.4.tar.gz" unicorn-2.1.4/COPYING       > "$L/Unicorn-GPLv2-LICENSE.txt"
         tar -xzOf "$DSRC/lz4-1.10.0.tar.gz"    lz4-1.10.0/LICENSE       > "$L/lz4-LICENSE.txt"
-        tar -xzf "$DSRC/python-3.14.8-aarch64-linux-android.tar.gz" -O --wildcards '*/prefix/LICENSE*' > "$L/Python-LICENSE.txt"
+        tar -xzf "$DSRC/python-3.14.8-aarch64-linux-android.tar.gz" -O './prefix/lib/python3.14/LICENSE.txt' > "$L/Python-LICENSE.txt"
     else
         echo "apk: arm64-v8a but ../deps/arm64-v8a/gen is missing (tools/android/gen_deps.sh: the on-device builder tools)"; exit 1
     fi ;;
