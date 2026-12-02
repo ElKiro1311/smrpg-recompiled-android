@@ -1,7 +1,10 @@
 #!/bin/bash
-# tools/android/apk.sh [abi...]: build/apk/smrpg-recomp-android-<version>.apk, with the program of
+# tools/android/apk.sh [abi...] [--test]: build/apk/smrpg-recomp-android-<version>.apk, with the program of
 # build/android-<abi>/libmain.so (`make PLATFORM=android ABI=<abi>`) for each ABI (by default, the ones that are built:
 # x86_64 for the emulator, arm64-v8a for phones) and its libraries (../deps/<abi>, tools/android/deps.sh).
+# --test: the test app org.smrpgrecomp.android.test (the ONLY one installed on the Thor; docs/PLAN.md rule 4): the same
+# APK renamed with aapt2 --rename-manifest-package, "SMRPG Recomp TEST" and debuggable (run-as). Never installed over
+# or next to the user's org.smrpgrecomp.android.
 # Nothing from the game: the game (extracted/ with its code, lasgame.so) goes apart, in the app's data folder
 # (runtime/platform/android.c). Without Gradle: javac, d8, aapt2, zipalign and apksigner from the Android SDK and the JDK
 # (ANDROID_SDK and JDK: from the environment or from local.env, see local.env.example).
@@ -23,7 +26,14 @@ VN=$(sed -n 's/^\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*-[a-z]*\) .*/\1/p' CHANGE
 [ -n "$VN" ] || { echo "apk: the version is missing in CHANGELOG-ANDROID.txt"; exit 1; }
 IFS=.- read -r X Y Z _ <<< "$VN"
 VC=$((X * 10000 + Y * 100 + Z))
-ABIS=${*:-}
+APK_TEST=
+ABIS=
+for a in ${*:-}; do
+    case $a in
+        --test) APK_TEST=1 ;;
+        *) ABIS="$ABIS $a" ;;
+    esac
+done
 [ -n "$ABIS" ] || for a in x86_64 arm64-v8a; do [ -f "build/android-$a/libmain.so" ] && ABIS="$ABIS $a"; done
 [ -n "$ABIS" ] || { echo "apk: no build/android-<abi>/libmain.so (make PLATFORM=android ABI=...)"; exit 1; }
 
@@ -71,6 +81,22 @@ tar -xzOf "$DS/glslang-16.6.0.tar.gz" glslang-16.6.0/LICENSE.txt > "$L/glslang-L
 tar -xzOf "$DS/SPIRV-Tools-1.4.363.0.tar.gz" SPIRV-Tools-vulkan-sdk-1.4.363.0/LICENSE > "$L/SPIRV-Tools-LICENSE.txt"
 tar -xJOf "$DS/ffmpeg-9.0.2.tar.xz" ffmpeg-9.0.2/COPYING.LGPLv2.1 > "$L/FFmpeg-LGPLv2.1.txt"
 cp "$NDKTC/NOTICE" "$L/LLVM-libcxx-NOTICE.txt"
+# the tools that build the game code on the device (../deps/arm64-v8a/gen, tools/android/gen_deps.sh), arm64-v8a only:
+# their binaries in jniLibs (Android only lets programs run from there) and assets/gen.zip unpacked by the app
+# (runtime/gamebuild.c). Their licences (Python's and zig's go inside gen.zip; unicorn's source ships in every
+# release, docs/PLAN.md)
+case " $ABIS " in *" arm64-v8a "*)
+    if [ -f ../deps/arm64-v8a/gen/python/libpymain.so ]; then
+        bash tools/android/gen_zip.sh "$W/assets/gen.zip"
+        DSRC=../descargas
+        tar -xzOf "$DSRC/capstone-5.0.7.tar.gz" capstone-5.0.7/LICENSE  > "$L/Capstone-LICENSE.txt"
+        tar -xzOf "$DSRC/unicorn-2.1.4.tar.gz" unicorn-2.1.4/LICENSE    > "$L/Unicorn-GPLv2-LICENSE.txt"
+        tar -xzOf "$DSRC/lz4-1.10.0.tar.gz"    lz4-1.10.0/LICENSE       > "$L/lz4-LICENSE.txt"
+        tar -xzf "$DSRC/python-3.14.8-aarch64-linux-android.tar.gz" -O --wildcards '*/prefix/LICENSE*' > "$L/Python-LICENSE.txt"
+    else
+        echo "apk: arm64-v8a but ../deps/arm64-v8a/gen is missing (tools/android/gen_deps.sh: the on-device builder tools)"; exit 1
+    fi ;;
+esac
 # (Lossless Scaling frame generation: liblsfg.so, from tools/lsfg/build.sh; with it, always its licenses: MIT and zlib ask
 # for their notice to go with every copy)
 LS=${LSFG_SRC:-../deps/src/lsfg-vk-android}
@@ -83,10 +109,20 @@ if ls build/lsfg/android-*/liblsfg.so > /dev/null 2>&1; then
     cp "$LS/thirdparty/pe-parse/LICENSE" "$L/pe-parse-LICENSE.txt"
     cp "$LS/thirdparty/volk/LICENSE.md" "$L/volk-LICENSE.txt"
 fi
+# --test: the test app's own manifest (its label, so both apps can sit side by side; the package is renamed below and
+# debuggable lets `run-as` reach its data folder)
+if [ -n "$APK_TEST" ]; then
+    sed 's/@string\/app_name/SMRPG Recomp TEST/' tools/android/app/AndroidManifest.xml > "$W/AndroidManifest-test.xml"
+    MANIFEST="$W/AndroidManifest-test.xml"
+    TEST_FLAGS="--rename-manifest-package org.smrpgrecomp.android.test --debug-mode"
+else
+    MANIFEST=tools/android/app/AndroidManifest.xml
+    TEST_FLAGS=""
+fi
 "$BT/aapt2.exe" compile --dir "$(w "$W/res")" -o "$(w "$W/res.zip")"
-"$BT/aapt2.exe" link -o "$(w "$W/base.apk")" -I "$AJAR" --manifest "$(w tools/android/app/AndroidManifest.xml)" \
+"$BT/aapt2.exe" link -o "$(w "$W/base.apk")" -I "$AJAR" --manifest "$(w "$MANIFEST")" \
     "$(w "$W/res.zip")" -A "$(w "$W/assets")" --min-sdk-version 33 --target-sdk-version 36 \
-    --version-code "$VC" --version-name "$VN" ${APK_DEBUG:+--debug-mode}  # (APK_DEBUG=1: a debuggable APK)
+    --version-code "$VC" --version-name "$VN" ${APK_DEBUG:+--debug-mode} $TEST_FLAGS
 
 # 3. the native libraries, without the debug information
 for a in $ABIS; do
@@ -94,6 +130,16 @@ for a in $ABIS; do
     for so in build/android-$a/libmain.so ../deps/$a/lib/*.so $(ls build/lsfg/android-$a/liblsfg.so 2>/dev/null); do
         "$NDKTC/bin/llvm-strip.exe" --strip-debug -o "$(w "$W/lib/$a/$(basename "$so")")" "$(w "$so")"
     done
+    # the on-device builder's own (arm64-v8a; tools/android/gen_deps.sh): the launcher (libpymain.so) and what it
+    # loads (libpython3.14.so by $ORIGIN, capstone/unicorn/lz4 by LIB*_PATH, zig by ZIG_LIB_DIR)
+    case $a in arm64-v8a)
+        for so in ../deps/arm64-v8a/gen/python/libpymain.so ../deps/arm64-v8a/gen/python/libpython3.14.so \
+                  ../deps/arm64-v8a/gen/lib/libcapstone.so ../deps/arm64-v8a/gen/lib/libunicorn.so \
+                  ../deps/arm64-v8a/gen/lib/liblz4.so ../deps/arm64-v8a/gen/zig/libzig.so; do
+            [ -f "$so" ] || { echo "apk: $so is missing (tools/android/gen_deps.sh)"; exit 1; }
+            "$NDKTC/bin/llvm-strip.exe" --strip-debug -o "$(w "$W/lib/$a/$(basename "$so")")" "$(w "$so")"
+        done ;;
+    esac
 done
 
 # 4. put it together, align and sign
@@ -105,7 +151,7 @@ if [ ! -f "$KS" ]; then
     "$JDK/bin/keytool.exe" -genkeypair -keystore "$(w "$KS")" -storepass android -keypass android -alias depuracion \
         -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=SMRPG Recomp (depuracion)" > /dev/null
 fi
-APK=$O/smrpg-recomp-android-$VN.apk
+APK=$O/smrpg-recomp-android-$([ -n "$APK_TEST" ] && printf 'TEST-' || true)$VN.apk
 "$JDK/bin/java.exe" -jar "$(w "$BT/lib/apksigner.jar")" sign --ks "$(w "$KS")" --ks-pass pass:android \
     --key-pass pass:android --out "$(w "$APK")" "$(w "$W/aligned.apk")"
 "$JDK/bin/java.exe" -jar "$(w "$BT/lib/apksigner.jar")" verify "$(w "$APK")"
