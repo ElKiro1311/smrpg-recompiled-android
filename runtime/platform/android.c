@@ -12,7 +12,9 @@
 //   - the log is lasrecomp.log, in the data folder (platform/linux.c); what is here goes out through logcat (SMRPG).
 #include "linux.c"
 
+#include "android_setup.h"
 #include <android/log.h>
+#include <jni.h>
 #include <sys/stat.h>
 
 static void a_mkdirs(const char *path) {
@@ -23,11 +25,13 @@ static void a_mkdirs(const char *path) {
     mkdir(p, 0755);
 }
 
-// src -> dst if it is not already the same (same size and not older); through a .tmp that is renamed
+// src -> dst unless dst is there and not older; through a .tmp that is renamed. (Not the size: the game code built on
+// the device, newer than a PC's left in extracted/ by 0.11.0 and earlier, has another size and must stay; copying the
+// old library back over it would pair it with the new one's .id.)
 static bool a_copy_if_changed(const char *src, const char *dst) {
     struct stat s, d;
     if (stat(src, &s)) return false;
-    if (!stat(dst, &d) && d.st_size == s.st_size && d.st_mtime >= s.st_mtime) return true;
+    if (!stat(dst, &d) && d.st_mtime >= s.st_mtime) return true;
     char tmp[1100];
     snprintf(tmp, sizeof tmp, "%s.tmp", dst);
     FILE *in = fopen(src, "rb"), *out = in ? fopen(tmp, "wb") : NULL;
@@ -57,6 +61,7 @@ static void a_asset(const char *name, const char *dst) {
 }
 
 void android_prepare(void) {
+    struct stat st;
     const char *in = SDL_GetAndroidInternalStoragePath(), *ex = SDL_GetAndroidExternalStoragePath();
     if (!in || !ex) { __android_log_print(ANDROID_LOG_ERROR, "SMRPG", "no app folders: %s", SDL_GetError()); return; }
     char path[1024], res[1024];
@@ -109,10 +114,66 @@ void android_prepare(void) {
     }
     snprintf(path, sizeof path, "%s/lasgame.so", lib);
     if (have) setenv("LARECOMP_GAME_LIB", path, 1);
+    else if (!stat(path, &st))  // (the last on-device build left it there; its id decides whether it is used)
+        setenv("LARECOMP_GAME_LIB", path, 1);
+    // the on-device builder's own files (tools/android/gen_zip.sh, unpacked - F4 from the activity, tests with adb)
+    snprintf(path, sizeof path, "%s/gen", in);
+    if (!stat(path, &st) && S_ISDIR(st.st_mode)) setenv("LARECOMP_GEN_DIR", path, 1);
     // the test screenshots (LARECOMP_SHOT_AT) go to build/frames in the data folder
     snprintf(path, sizeof path, "%s/build/frames", ex);
     a_mkdirs(path);
     // (the program's log is opened by plat_init in the data folder, lasrecomp.log: stderr is not a terminal)
     __android_log_print(ANDROID_LOG_INFO, "SMRPG", "data: %s; resources: %s; game code: %s", ex, res,
                         have ? lib : "(not there: extracted/lasgame.so)");
+}
+
+// ---- the setup screen (android_setup.h): calls into the activity (MainActivity.setupShow / setupAnswer) through JNI
+static jmethodID a_method(JNIEnv *env, jobject act, const char *name, const char *sig) {
+    jclass c = (*env)->GetObjectClass(env, act);
+    jmethodID m = c ? (*env)->GetMethodID(env, c, name, sig) : NULL;
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    if (c) (*env)->DeleteLocalRef(env, c);
+    return m;
+}
+
+void android_setup_show(int stage, double fraction, const char *text) {
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jobject act = env ? (jobject)SDL_GetAndroidActivity() : NULL;
+    if (!act) return;
+    jmethodID m = a_method(env, act, "setupShow", "(IDLjava/lang/String;)V");
+    // (JNI wants modified UTF-8: anything past ASCII in a message - from a file name, say - becomes '?')
+    char clean[1024];
+    size_t n = 0;
+    for (const char *c = text ? text : ""; *c && n + 1 < sizeof clean; c++) clean[n++] = (unsigned char)*c < 0x80 ? *c : '?';
+    clean[n] = 0;
+    jstring s = (*env)->NewStringUTF(env, clean);
+    if (m && s) (*env)->CallVoidMethod(env, act, m, (jint)stage, (jdouble)fraction, s);
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    if (s) (*env)->DeleteLocalRef(env, s);
+    (*env)->DeleteLocalRef(env, act);
+}
+
+int android_setup_answer(void) {
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jobject act = env ? (jobject)SDL_GetAndroidActivity() : NULL;
+    if (!act) return ANSWER_EXIT;  // (no activity to ask: nothing can be chosen)
+    jmethodID m = a_method(env, act, "setupAnswer", "()I");
+    int a = m ? (*env)->CallIntMethod(env, act, m) : ANSWER_EXIT;
+    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); a = ANSWER_EXIT; }
+    (*env)->DeleteLocalRef(env, act);
+    return a;
+}
+
+bool android_setup_files(const char *root) {
+    char main_path[1100];
+    snprintf(main_path, sizeof main_path, "%s/exefs/main", root);
+    __android_log_print(ANDROID_LOG_INFO, "SMRPG", "no game files in %s: the setup screen asks for them", root);
+    android_setup_show(SETUP_FILES, 0, NULL);
+    for (;;) {
+        int a = android_setup_answer();
+        if (a == ANSWER_EXIT) return false;
+        struct stat st;
+        if (a == ANSWER_FILES_READY && !stat(main_path, &st)) return true;
+        SDL_Delay(100);
+    }
 }

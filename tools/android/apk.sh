@@ -42,11 +42,12 @@ W=$O/work
 rm -rf "$W" && mkdir -p "$W/classes" "$W/dex" "$W/res" "$W/assets" "$W/lib"
 
 # 1. the Java: SDL3's (its android-project) and our activity. The lists go in arrays: cygpath -w gives absolute paths
-# (because of the "..") and the folder may have spaces.
+# (because of the "..") and the folder may have spaces. core-lambda-stubs.jar: what javac needs for lambdas, which
+# android.jar lacks (d8 turns them into plain classes).
 list_w() { local f; while IFS= read -r -d '' f; do printf '%s\0' "$(w "$f")"; done; }
 mapfile -d '' JAVAS < <(find "$SDLJ" tools/android/app/java -name '*.java' -print0 | list_w)
-"$JDK/bin/javac.exe" -source 8 -target 8 -bootclasspath "$AJAR" -nowarn -Xlint:-options -encoding UTF-8 -d "$(w "$W/classes")" \
-    "${JAVAS[@]}"
+"$JDK/bin/javac.exe" -source 8 -target 8 -bootclasspath "$AJAR" -classpath "$(w "$BT/core-lambda-stubs.jar")" \
+    -nowarn -Xlint:-options -encoding UTF-8 -d "$(w "$W/classes")" "${JAVAS[@]}"
 mapfile -d '' CLASES < <(find "$W/classes" -name '*.class' -print0 | list_w)
 "$JDK/bin/java.exe" -cp "$(w "$BT/lib/d8.jar")" com.android.tools.r8.D8 --release --min-api 33 --lib "$AJAR" \
     --output "$(w "$W/dex")" "${CLASES[@]}"
@@ -93,6 +94,10 @@ case " $ABIS " in *" arm64-v8a "*)
         tar -xzOf "$DSRC/unicorn-2.1.4.tar.gz" unicorn-2.1.4/COPYING       > "$L/Unicorn-GPLv2-LICENSE.txt"
         tar -xzOf "$DSRC/lz4-1.10.0.tar.gz"    lz4-1.10.0/LICENSE       > "$L/lz4-LICENSE.txt"
         tar -xzf "$DSRC/python-3.14.8-aarch64-linux-android.tar.gz" -O './prefix/lib/python3.14/LICENSE.txt' > "$L/Python-LICENSE.txt"
+        # (zig: its own MIT licence; musl, whose headers and startup code it compiles the game code with, MIT too;
+        # LLVM's, inside zig, is the NDK's NOTICE above)
+        cp ../deps/arm64-v8a/gen/zig/LICENSE-zig.txt "$L/Zig-LICENSE.txt"
+        tar -xJOf "$DSRC/zig-aarch64-linux-0.17.0.tar.xz" zig-aarch64-linux-0.17.0/lib/libc/musl/COPYRIGHT > "$L/musl-COPYRIGHT.txt"
     else
         echo "apk: arm64-v8a but ../deps/arm64-v8a/gen is missing (tools/android/gen_deps.sh: the on-device builder tools)"; exit 1
     fi ;;

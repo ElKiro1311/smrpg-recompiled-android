@@ -28,7 +28,7 @@ cp tools/gen.py tools/lifter.py tools/analyze.py tools/nso.py tools/passes.py to
    tools/game_addresses.py tools/simd_c.py "$W/tools/"
 mkdir -p "$W/tools/rando" && cp tools/rando/patch_variants.json "$W/tools/rando/"
 cp runtime/game_addresses/*.h "$W/runtime/game_addresses/"
-cp runtime/cpu.h runtime/simd.h runtime/simd_fp.h runtime/gamelib.h "$W/gamelib-src/"
+cp runtime/cpu.h runtime/simd.h runtime/simd_fp.h runtime/gamelib.h runtime/guest_addr.h "$W/gamelib-src/"
 cp tools/game_overrides.c tools/gamelib_entry.c "$W/gamelib-src/"
 cp runtime/hle/hle_symbols.txt "$W/gamelib-src/hle_symbols.txt"
 cp tools/hot_functions*.txt "$W/gamelib-src/" 2>/dev/null || true

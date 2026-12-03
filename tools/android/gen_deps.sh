@@ -168,7 +168,11 @@ if [ ! -f "$P/lib/libunicorn.so" ]; then
     LOCALAPPDATA=${LOCALAPPDATA:-C:\\Users\\$(whoami)\\AppData\\Local}
     UJ=$(cygpath -m "$LOCALAPPDATA")/Temp/msrpg-ub
     [ -d "$UJ" ] || powershell.exe -NoProfile -Command "New-Item -ItemType Junction -Path '$(cygpath -w "$LOCALAPPDATA")\\Temp\\msrpg-ub' -Target '$(cygpath -w "$W/unicorn")' | Out-Null"
+    # QEMU's asserts carry __FILE__: without the prefix map the library held the junction's path (the builder's
+    # user folder) in 24 strings. As CMAKE_C_FLAGS: the NDK's toolchain file creates that cache entry itself, so
+    # CMake ignores CFLAGS from the environment (the toolchain then puts its own flags in front)
     PATH="$(cygpath -m "$W/bin"):$CMAKE_DIR:$PATH" runcmake -S "$UJ" -B "$UJ/build" "${CMAKE_FLAGS[@]}" \
+        -DCMAKE_C_FLAGS="-ffile-prefix-map=$UJ=unicorn" \
         -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DUNICORN_ARCH=aarch64 -DUNICORN_BUILD_TESTS=OFF -DUNICORN_INSTALL=OFF \
         -DUNICORN_LEGACY_STATIC_ARCHIVE=OFF \
         -DBUILD_SHARED_LIBS=ON

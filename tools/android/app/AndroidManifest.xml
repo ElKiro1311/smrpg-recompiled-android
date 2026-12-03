@@ -13,6 +13,11 @@
     <uses-feature android:name="android.hardware.type.pc" android:required="false" />
     <!-- (controller rumble: SDL) -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- (the setup screen's copy of the game files and the game code's build go on with the app in the background or
+         the screen off: PrepService.java) -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <application
         android:label="@string/app_name"
@@ -37,5 +42,9 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <service
+            android:name="org.smrpgrecomp.android.PrepService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
     </application>
 </manifest>

@@ -4,6 +4,7 @@
 #ifdef __ANDROID__
 #include <SDL3/SDL_main.h>   // (SMRPG Android: main becomes SDL_main, the one SDLActivity calls)
 void android_prepare(void);  // runtime/platform/android.c
+#include "platform/android_setup.h"
 #endif
 #include <stdbool.h>
 #include <stdlib.h>
@@ -246,10 +247,48 @@ static void build_cli_progress(double f, const char *step) {
     printf("progress %.3f %s\n", f, step);
     fflush(stdout);
 }
-static int build_game_cli(const char *game_dir) {
-    int cores = SDL_GetNumLogicalCPUCores(), ram_gb = SDL_GetSystemRAM() / 1024;
+#ifdef __ANDROID__
+// The same build inside the app (Android: the game code builds on the device before the game can boot)
+static void build_log_progress(double f, const char *step) {
+    static int last = -1;
+    static char last_step[128];
+    int k = (int)(f * 100);
+    if (k == last && !strcmp(step, last_step)) return;
+    last = k;
+    snprintf(last_step, sizeof last_step, "%s", step);
+    LOG("[gamebuild] %3d%% %s\n", k, step);
+}
+
+// ...and on the setup screen (platform/android_setup.h): each tenth of a percent, or each second
+static void build_app_progress(double f, const char *step) {
+    build_log_progress(f, step);
+    static int last = -1;
+    static uint64_t last_ms;
+    int k = (int)(f * 1000);
+    uint64_t now = SDL_GetTicks();
+    if (k == last && now - last_ms < 1000) return;
+    last = k, last_ms = now;
+    android_setup_show(SETUP_BUILD, f, step);
+}
+static bool build_app_stopped(void) { return android_setup_answer() == ANSWER_EXIT; }
+#endif
+
+// The build's compilers at a time: the logical cores, but no more than the GB of RAM minus 2 (like the start screen);
+// LARECOMP_BUILD_JOBS sets them.
+static int build_jobs(void) {
+    int cores = SDL_GetNumLogicalCPUCores(), ram_gb = (int)(SDL_GetSystemRAM() / 1024);
     int jobs = cores < ram_gb - 2 ? cores : ram_gb - 2 > 1 ? ram_gb - 2 : 1;
+#ifdef __ANDROID__
+    // (a player has no env.txt: 2 fixed — two consecutive full-compile attempts on the Thor ended with the thermal
+    // watchdog closing the game (95 °C), so the plan says to measure with 2 first. runtime/gamebuild.c's thermal
+    // gate starts even fewer if the cpu zones climb. env.txt may raise it for a controlled test)
+    if (jobs > 2) jobs = 2;
+#endif
     if (getenv("LARECOMP_BUILD_JOBS") && atoi(getenv("LARECOMP_BUILD_JOBS")) > 0) jobs = atoi(getenv("LARECOMP_BUILD_JOBS"));
+    return jobs;
+}
+static int build_game_cli(const char *game_dir) {
+    int jobs = build_jobs();
     LOG("[gamebuild] from the installer: %s, %d compilers at a time\n", game_dir, jobs);
     GameBuildOpts o = {build_cli_progress, jobs, NULL};
     char why[256] = "";
@@ -319,20 +358,58 @@ int main(int argc, char **argv) {
         FILE *f = fopen(m, "rb");
         bool files = f != NULL;
         if (f) fclose(f);
-        if (!files || !gamelib_present(root)) {
-            LOG("[main] %s: %s\n", root, !files ? "no game files" : "no game code library for them");
+#ifdef __ANDROID__
+        if (!files && !no_launcher) files = android_setup_files(root);  // (the player's own copy, from a folder)
+#endif
+        if (!files) {
+            LOG("[main] %s: no game files\n", root);
             // (the message box, only when opened with a double click or the shortcut: no console or inherited log, like
             // plat_fatal_notice; a test with its log redirected exits right away with code 3)
             if (!no_launcher && getenv("LASRECOMP_LOG_FILE"))
                 SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, APP_NAME,
-                                         !files ? tr("The game's files are missing (the \"extracted\" folder). Run the "
-                                                     APP_NAME " installer and choose this folder.")
-                                                : tr("The game code built on this PC is missing (extracted\\lasgame.dll), "
-                                                     "belongs to another version of the program or was built on a PC with "
-                                                     "another CPU. Run the " APP_NAME " installer and choose this same folder: "
-                                                     "it will build it again for this PC."),
-                                         NULL);
+                                         tr("The game's files are missing (the \"extracted\" folder). Run the "
+                                            APP_NAME " installer and choose this folder."), NULL);
             return 3;
+        }
+        if (!gamelib_present(root)) {
+#ifdef __ANDROID__
+            // (SMRPG Android) the game code builds on the device, in the app: the generator (gen.py with its Python)
+            // and the zig compiler ship in the APK (tools/android/gen_deps.sh), gen.zip is unpacked by the activity
+            // and the build itself goes to the app's internal storage (runtime/gamebuild.c)
+            int jobs = build_jobs();
+            for (;;) {  // (on the setup screen: its progress; the player can stop it, or try again after a failure)
+                LOG("[main] no game code library: building it here (%d compilers at a time)\n", jobs);
+                android_setup_show(SETUP_BUILD, 0, "");
+                GameBuildOpts o = {build_app_progress, jobs, build_app_stopped};
+                char why[512];
+                if (gamebuild_run(root, &o, why, sizeof why)) break;
+                if (android_setup_answer() == ANSWER_EXIT) {
+                    LOG("[main] the player stopped the build (what is compiled is kept)\n");
+                    return 3;
+                }
+                bool killed = gamebuild_killed();
+                LOG("[main] the game code didn't build: %s%s\n", why,
+                    killed ? " (a helper was killed: not enough memory)" : "");
+                char msg[700];
+                snprintf(msg, sizeof msg, "%s%s", why, killed ? " (Android stopped a helper: not enough memory)" : "");
+                android_setup_show(SETUP_FAILED, 0, msg);
+                int a;
+                while ((a = android_setup_answer()) != ANSWER_RETRY && a != ANSWER_EXIT) SDL_Delay(100);
+                if (a == ANSWER_EXIT) return 3;
+            }
+            android_setup_show(SETUP_HIDE, 0, NULL);
+#else
+            LOG("[main] %s: no game code library for them\n", root);
+            // (the message box, only when opened with a double click or the shortcut: no console or inherited log, like
+            // plat_fatal_notice; a test with its log redirected exits right away with code 3)
+            if (!no_launcher && getenv("LASRECOMP_LOG_FILE"))
+                SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, APP_NAME,
+                                         tr("The game code built on this PC is missing (extracted\\lasgame.dll), "
+                                            "belongs to another version of the program or was built on a PC with "
+                                            "another CPU. Run the " APP_NAME " installer and choose this same folder: "
+                                            "it will build it again for this PC."), NULL);
+            return 3;
+#endif
         }
     }
     for (bool title = !skip_launcher;;) {

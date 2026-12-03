@@ -155,6 +155,15 @@ GENSIMD  := --simd asm
 GUEST_SHIFT := 0x6000000000
 OSFLAGS  += -DGUEST_SHIFT=$(GUEST_SHIFT)ull
 GENFLAGS += -DGUEST_SHIFT=$(GUEST_SHIFT)ull
+# the game code built on the device (runtime/gamebuild.c, zig): hidden visibility (a dynsym with the 193k functions
+# would make dlopen crawl), and from LASRecompAndroid by mamcjr (MIT): -dag-maps-huge-region=500 (the scheduler's
+# dependency graph of huge runs of stores was quadratic: one file 4.3 s -> 0.7 s), no UBSan or stack protector
+# (zig cc turns them on on its own; memory a phone build doesn't have), the warnings the generated code can't help
+# having. The optimization level itself: add_cflags keeps -O1 and adds -Xclang -O1 (no frame pointer), as on the PC.
+# -g0: zig cc emits debug info on its own (-gdwarf-4): four times the code's size in every object (main_000.o: 2.3 MB,
+# 0.24 MB of it code) and compile time for information nobody reads.
+GENFLAGS += -O1 -fno-strict-aliasing -fvisibility=hidden -Wno-return-type -Wno-unused-label \
+            -mllvm -dag-maps-huge-region=500 -fno-sanitize=undefined -fno-stack-protector -g0
 else
 # (the Android emulator offers no AVX2, FMA or BMI2 to its guest CPU: x86-64-v2; lasgame.so.cpu says so)
 GENARCH  ?= -march=x86-64-v2
@@ -173,7 +182,9 @@ GAMELIB  := $(B)/lasgame.so
 # (the game code calls functions of the program: with libmain.so as a dependency, Android's linker resolves them against
 # the one already loaded; game_overrides.o first wins, as on Windows)
 GAMELIB_LDFLAGS := -shared -fuse-ld=lld -Wl,-soname,lasgame.so -L$(B) -lmain -Wl,--allow-multiple-definition
-GAMELIB_SHARED := -shared
+# the on-device build links with GAMELIB_SHARED (runtime/gamebuild.c): -nostdlib (the libc it runs with is bionic's,
+# resolved through the loaded libmain.so; zig would bring its own musl in) and 16 KB pages (Android 15+)
+GAMELIB_SHARED := -shared -nostdlib -Wl,-z,max-page-size=16384
 endif
 
 # GAMELIB_ID: what the game code library is built from (the generator, the headers it is compiled against, the
