@@ -2609,7 +2609,8 @@ static const char *glsl_sampler_type(const ShaderTexture *t) {
 // the execution mode for those pipelines, vulkan/exec.c fs_late.)
 static bool glsl_early_tests(const Ctx *c) {
     return c->glsl && c->stage == STAGE_FRAGMENT && c->info->uses_gmem && maxwell_gmem_chunk_shift && maxwell_gmem_lazy &&
-           !maxwell_gmem_fs_miss && !c->info->uses_discard && !c->omap_depth && !c->uses_gmem_store;
+           !maxwell_gmem_fs_miss && !c->info->uses_discard && !c->omap_depth && !c->uses_gmem_store &&
+           !(c->key && c->key->late_z);
 }
 
 // Declarations + entry point around the (rewritten) body; mirrors the MSL assembly in maxwell_translate.
@@ -2876,8 +2877,9 @@ static ShaderInfo *glsl_finish(Ctx *c, bool any_branch, bool dbg) {
         if (c->omap_depth) {
             if (c->reg_used[r + 1]) sp(&s, "  gl_FragDepth = as_f(r%d);\n", r + 1);
             else sp(&s, "  gl_FragDepth = gl_FragCoord.z;\n");
-        } else if (c->glsl && info->uses_discard && discard_fragdepth()) {
-            sp(&s, "  gl_FragDepth = gl_FragCoord.z;\n");  // (SMRPG Android, test: forced late Z)
+        } else if (c->glsl && ((info->uses_discard && discard_fragdepth()) || (key && key->late_z))) {
+            // (SMRPG Android: late depth tests - the test knob above, or key->late_z: vulkan/exec.c late_z_draw)
+            sp(&s, "  gl_FragDepth = gl_FragCoord.z;\n");
             info->writes_depth = true;
         }
     }

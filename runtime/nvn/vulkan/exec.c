@@ -6151,6 +6151,7 @@ bool renderer_prepare(const ShaderRec *r, const ShaderBlob *vsb, const ShaderBlo
     vkey.flip_y = fkey.flip_y = (r->flags & SR_FLIP_Y) != 0;
     vkey.depth_minus_one = (r->flags & SR_DEPTH_MINUS_ONE) != 0;
     vkey.flip_x = fkey.flip_x = (r->flags & SR_FLIP_X) != 0;
+    vkey.late_z = fkey.late_z = (r->flags & SR_LATE_Z) != 0;  // (SMRPG Android: late_z_draw)
     for (int i = 0; i < r->nattrib; i++) vkey.attr_kind[i] = (uint8_t)attr_kind(r->attrib[i] & 0xFF);
     for (int i = 0; i < r->ncolor && i < 8; i++) if (r->color[i]) fkey.rt_kind[i] = (uint8_t)rt_kind(r->color[i]);
     uint64_t ck = prog_content_key(r->vs, r->fs, &vkey, &fkey);
@@ -6378,12 +6379,13 @@ static bool topology(uint32_t mode, VkPrimitiveTopology *t, uint8_t *cls) {
 }
 
 // The draw's state as a variant record (shader_prep.h; as renderer.m: both backends record the same lines)
-static void rec_from_state(ShaderRec *r, bool flip_x, uint32_t mode) {
+static void rec_from_state(ShaderRec *r, bool flip_x, bool late_z, uint32_t mode) {
     memset(r, 0, sizeof *r);
     r->kind = 'G';
     r->vs = shader_stage_hash(&st.program->stages[0]);
     r->fs = shader_stage_hash(&st.program->stages[1]);
-    r->flags = (nvn_window_origin() == 0 ? SR_FLIP_Y : 0) | (nvn_depth_mode() == 0 ? SR_DEPTH_MINUS_ONE : 0) | (flip_x ? SR_FLIP_X : 0);
+    r->flags = (nvn_window_origin() == 0 ? SR_FLIP_Y : 0) | (nvn_depth_mode() == 0 ? SR_DEPTH_MINUS_ONE : 0) | (flip_x ? SR_FLIP_X : 0) |
+               (late_z ? SR_LATE_Z : 0);
     r->nattrib = (uint8_t)(st.nattrib < 16 ? st.nattrib : 16);
     memcpy(r->attrib, st.attrib, sizeof r->attrib[0] * r->nattrib);
     r->nstream = (uint8_t)(st.nstream < 16 ? st.nstream : 16);
@@ -6561,6 +6563,47 @@ static bool copydepth_xfer(Prog *pr) {
     if (nlog++ < 3) LOG("[vk] CopyDepth as an image copy: %ux%u format %d\n", d->width, d->height, (int)d->format);
     return true;
 }
+// (SMRPG Android) The Adreno's low-resolution depth (LRZ) on the AYN Thor (driver 676): in a pass that loads a depth
+// image, a draw whose depth test runs the other way from the pass that built its LRZ had every fragment rejected
+// before its shader ran, when nothing in between had read that depth with a shader. Since 0.3.0 CopyDepth is an image
+// copy (copydepth_xfer), and URP's FakeShadow decals - the characters' field shadows, fs 474f8ec964892176: LESS after
+// the depth prepass's GEQUAL - never drew. Measured with the decal painted a flat colour: 0 % of the screen, against
+// 13.3 % with the game's shader copy; the depth it samples was identical, and a texel written back into the depth by a
+// copy did not help. A fragment shader that writes its depth can't be tested before it runs: those draws (a depth test
+// against the frame's direction, from the last depth clear) use a variant that writes gl_FragDepth = gl_FragCoord.z,
+// the value the test would use anyway (maxwell/translate.c, ShaderKey.late_z). The default on Android and on Qualcomm
+// GPUs; LARECOMP_VK_LATE_Z=0 / 1 forces it.
+static bool late_z_draw(void) {
+    static int on = -1;
+    if (on < 0) {
+        const char *e = getenv("LARECOMP_VK_LATE_Z");
+#ifdef __ANDROID__
+        bool def = true;
+#else
+        bool def = g_vk.props.vendorID == 0x5143;
+#endif
+        on = e && *e ? atoi(e) != 0 : def;
+        LOG("[vk] late depth tests for depth tests against the frame's direction: %s (%s)\n", on ? "on" : "off",
+            e && *e ? "LARECOMP_VK_LATE_Z" : "the default here");
+    }
+    if (!on || !st.ds[0] || !st.rt.depth) return false;
+    VkCompareOp op = compare_fn(st.ds[2]);
+    bool against = g_depth_reversed ? op == VK_COMPARE_OP_LESS || op == VK_COMPARE_OP_LESS_OR_EQUAL
+                                    : op == VK_COMPARE_OP_GREATER || op == VK_COMPARE_OP_GREATER_OR_EQUAL;
+    if (against) {  // (each fragment shader once in the log)
+        static uint64_t seen[32];
+        static int nseen;
+        uint64_t fs = st.program->stages[1].code_addr;
+        bool dup = false;
+        for (int i = 0; i < nseen && !dup; i++) dup = seen[i] == fs;
+        if (!dup && nseen < 32) {
+            seen[nseen++] = fs;
+            LOG("[vk] late depth tests (LRZ): fs %016llx, its depth test (%d) runs against the frame's direction\n",
+                (unsigned long long)(fs ? hmix(1469598103934665603ull, (const void *)(uintptr_t)(fs + 0x30), 0x200) : 0), (int)op);
+        }
+    }
+    return against;
+}
 static void draw_(CmdRec *r, bool indexed) {
     if (prof) prof_tp_ = SDL_GetTicksNS();
     if (!st.program) { SKIP(SK_NO_PROGRAM); return; }
@@ -6570,6 +6613,7 @@ static void draw_(CmdRec *r, bool indexed) {
     vkey.depth_minus_one = nvn_depth_mode() == 0;
     for (int i = 0; i < st.nattrib; i++) vkey.attr_kind[i] = (uint8_t)attr_kind(st.attrib[i] & 0xFF);
     for (int i = 0; i < st.rt.ncolor; i++) if (st.rt.color[i]) fkey.rt_kind[i] = (uint8_t)rt_kind(st.rt.color[i]->format);
+    vkey.late_z = fkey.late_z = late_z_draw();  // (SMRPG Android: the Adreno's LRZ; the vertex key names the program)
     Prog *pr = get_program(st.program, &vkey, &fkey);
     if (pr && atomic_load(&pr->state) == 0 && draw_waits_for_build()) build_wait(&pr->state);  // (SMRPG)
     if (!pr || atomic_load(&pr->state) != 1) { SKIP(!pr ? SK_NO_STAGES : atomic_load(&pr->state) == 2 ? SK_PROG_FAILED : SK_PROG_BUILDING); return; }
@@ -6737,7 +6781,7 @@ static void draw_(CmdRec *r, bool indexed) {
         if (!pp) {
             if (shader_rec_recording()) {
                 ShaderRec rec;
-                rec_from_state(&rec, vkey.flip_x, mode);
+                rec_from_state(&rec, vkey.flip_x, vkey.late_z, mode);
                 rec.zs = (uint8_t)dsk;  // (SMRPG Android: the key's depth state; 0 if dynamic)
                 shader_rec_note(&rec);
                 shader_code_note(rec.vs, &st.program->stages[0]);  // (SMRPG: its code, for the next prep run)
@@ -6750,7 +6794,7 @@ static void draw_(CmdRec *r, bool indexed) {
                 shader_first_visit("pipeline", vh, fh, ph);
                 if (prep_check_on()) {
                     ShaderRec rec;
-                    rec_from_state(&rec, vkey.flip_x, mode);
+                    rec_from_state(&rec, vkey.flip_x, vkey.late_z, mode);
                     rec.zs = (uint8_t)dsk;
                     prep_check(&k, vh, fh, &rec);
                 }

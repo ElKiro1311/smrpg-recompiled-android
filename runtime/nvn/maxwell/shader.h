@@ -43,6 +43,9 @@ typedef struct {
     bool flip_y;            // lower-left window origin
     bool flip_x;            // mirror the image left to right (mirror mode's scene composite). (In the padding
                             // after flip_y: keys without it hash as before - shader caches stay valid.)
+    bool late_z;            // (SMRPG Android) fragment: writes gl_FragDepth = gl_FragCoord.z, so that its depth
+                            // test can't run before it (the Adreno's LRZ: vulkan/exec.c late_z_draw). Set in both
+                            // keys (the vertex key names the program). Also in the padding: caches stay valid.
     uint32_t vs_out_mask;   // fragment: varyings the vertex shader provides
     uint8_t glsl;           // emit Vulkan GLSL (see the contract above) instead of MSL
 } ShaderKey;
