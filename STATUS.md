@@ -104,11 +104,33 @@ tested and what is known about the game.
   Video > "Battles above 60 FPS" (experimental: drawn between the logic's steps, with the menus, the events' check,
   BattleMotion's late update and the battle's flows gated to the steps by the generator's first SMRPG patches,
   `tools/patches.py`, which on arm64 are looked up at the usual addresses); minigames and the world map at 60 Hz; the
-  characters' field shadows (S2R SR_Y_DIRECTION is +1 with this game's upper-left window origin); "Shadow resolution"
+  characters' field shadows (S2R SR_Y_DIRECTION is +1 with this game's upper-left window origin; on Android they were
+  still not drawn until 0.12.0, see below); "Shadow resolution"
   (4096 by default: +0.13 ms a frame in battle on the Thor, the shadows' edges half as wide); the motion vectors GSR 2
   reads (copied when their pass ends, their vertices copied, flipped); the fades over the whole canvas on screens wider
   than 16:9 (`runtime/hle/movie_fit.c`). On the Thor a battle above 60 FPS only shows above 60 if Android's display
   settings allow that rate (with its peak at 60 Hz the display stayed at 60).
+- **Android 0.12.0-alpha** ([`CHANGELOG-ANDROID.txt`](CHANGELOG-ANDROID.txt)): no PC needed. The app asks for the
+  game's folder with Android's picker (MainActivity: findGame up to 4 levels down, checkExefs with the build ID, the
+  npdm's title and exefs/sdk, the free space; exefs is copied last, as exefs.part, so that exefs/main means a whole
+  copy), and `runtime/gamebuild.c` builds lasgame.so on the device with the builder in the APK (from LASRecompAndroid:
+  Python for Android runs tools/gen.py with Capstone, Unicorn and LZ4; zig 0.17.0 compiles with musl's headers; jniLibs
+  for the binaries, `assets/gen.zip` for the rest). The setup screens are Android views driven from the SDL thread
+  over JNI (`runtime/platform/android_setup.h`). Hot and cold: `tools/hot_functions.txt` (21,479 functions entered
+  twice or more in one of 18 PC sessions, `tools/hot_list.py`) stay at -O1, other functions of 1000 bytes or more get
+  `optnone` (marked in the generated file before its cache hash). `-g0` in GENFLAGS (zig's clang wrote DWARF by
+  default: objects 4.7 times larger, compiles about 25 % slower). Thermal gate: helpers off the fastest cluster, 2 below
+  75 °C, 1 from 75, none from 85, SIGSTOP at 90 until 82. PrepService (a dataSync foreground service with a wake lock)
+  keeps it going with the app in the background. The link calls zig's LLD itself (`zig ld.lld`): zig cc refuses
+  `--allow-multiple-definition`, which `game_overrides` needs. The characters' field shadows are drawn for the first
+  time on Android: after CopyDepth's image copy (`copydepth_xfer`) the Adreno's LRZ rejected every fragment of URP's
+  FakeShadow decals (fs 474f8ec964892176, LESS after the prepass's GEQUAL), so the draws whose depth test runs against
+  the frame's direction use a fragment shader variant that writes `gl_FragDepth = gl_FragCoord.z` (`late_z_draw`,
+  `ShaderKey.late_z`, `LARECOMP_VK_LATE_Z`). Measured on the Thor: the copy and a build of 28 minutes (CPU at most
+  87.2 °C, one 2-second pause at 90 °C), an update from 0.11.0 (its PC-built code refused and built again, not copied
+  back afterwards), the game thread as fast as with 0.11.0's PC-built code (2.04 against 1.97 ms a frame in a battle,
+  5.98 against 5.94 in the field), the boss battle 2006 at 60 FPS, and the shadow decals on 13.3 % of the screen at
+  Mario's house (before: 0). The generator on the Thor writes the same 1242 files as on the PC.
 - Above 60 FPS: in gameplay the game is time-based (movement runs the same at 240 as at 60). Battles are not: their
   logic (BattleManager.update_common) takes one 1/60 s step per frame and at 240 FPS it ran four times faster than their
   animations and sound; since 0.46.0 the vsync ticks at 60 Hz while a battle lasts (Video > "Battles above 60 FPS",

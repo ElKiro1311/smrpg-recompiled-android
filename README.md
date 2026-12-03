@@ -20,7 +20,7 @@ The Windows port lives in its own repository:
 
 Alpha. It plays at 60 FPS on a Snapdragon 8 Gen 2 handheld (AYN Thor, Adreno 740): movies, title screen, menus, exploring,
 battles, saving and loading, in everything tested so far. It needs **Android 13 or newer on a 64-bit ARM device with
-Vulkan 1.3**; other GPUs are untested.
+Vulkan 1.3**; other GPUs are untested. No PC is needed: the app builds the game's code on the device the first time.
 
 What it has: internal resolutions from 720p up, Snapdragon GSR 1 and GSR 2 and AMD FSR 1 upscaling, Lossless Scaling
 frame generation (with **your** copy of it), sharper shadows, battles above 60 FPS (experimental), HD textures, button
@@ -28,13 +28,21 @@ remapping, background pause, and menus in English and Spanish. What changed in e
 
 ## Installing
 
+Everything happens on the device; no PC is needed.
+
 1. Download `smrpg-recomp-android-<version>.apk` from the
    [latest release](https://github.com/ElKiro1311/smrpg-recompiled-android/releases) and install it.
-2. The APK has nothing from the game in it, so you also need the game's code compiled for your device (`lasgame.so`).
-   For now that step needs a Windows PC: see **Building** below (steps 1 and 2 are enough if you use the APK from the
-   release).
-3. Copy your extracted game and that code to the device, so that
-   `Android/data/org.smrpgrecomp.android/files/extracted/` holds `exefs/`, `romfs/`, `lasgame.so` and `lasgame.so.id`.
+2. Put your extracted game on the device (internal storage or an SD card): a folder with the `exefs` and `romfs`
+   folders of version 1.0.0, the base game without updates.
+3. Open the app and choose that folder when it asks (it also looks up to 4 levels down). It checks the version and
+   copies the files into its own folder (about 6.5 GB: keep **at least 10 GB free**).
+4. Then it builds the game's code for your device, once: about half an hour on an AYN Thor (Snapdragon 8 Gen 2).
+   The device gets warm, and the build slows down by itself to keep the temperature down. You can leave the app
+   meanwhile: it keeps working. If it gets closed, it goes on from where it was the next time.
+5. When it ends, the game starts. The folder you chose can be deleted afterwards: the app keeps its own copy.
+
+The APK has nothing from the game in it: the game's code is generated from your files, on your device. Instead of
+step 3 you can copy `exefs/` and `romfs/` into `Android/data/org.smrpgrecomp.android/files/extracted/` yourself.
 
 The settings menu opens with the Back button (or the Home button on a controller). Frame generation uses the
 `Lossless.dll` of your own copy of Lossless Scaling (a paid program on Steam), which you copy to
@@ -44,12 +52,18 @@ The settings menu opens with the Back button (or the Home button on a controller
 
 On Windows, with MSYS2 UCRT64. You need the Android SDK with `ndk;29.0.14206865`, `build-tools;36.0.0`,
 `platforms;android-36` and `cmake;4.1.2`, plus JDK 17 or newer. Their paths go in a `local.env` file, which git ignores
-(see [`local.env.example`](local.env.example)). With your extracted game in `extracted/`:
+(see [`local.env.example`](local.env.example)).
 
-1. `tools/android/deps.sh arm64-v8a` builds SDL3, FFmpeg (LGPL), Opus and shaderc in `../deps/arm64-v8a`;
-2. `make gen PLATFORM=android ABI=arm64-v8a` and `make -j8 PLATFORM=android ABI=arm64-v8a` build `libmain.so` and the
-   game code, `lasgame.so`, in `build/android-arm64-v8a/`;
+1. `tools/android/deps.sh arm64-v8a` builds SDL3, FFmpeg (LGPL), Opus and shaderc in `../deps/arm64-v8a`, and
+   `tools/android/gen_deps.sh` the tools that build the game's code on the device (Python for Android, Capstone,
+   Unicorn, LZ4 and Zig) in `../deps/arm64-v8a/gen`;
+2. `make -j8 PLATFORM=android ABI=arm64-v8a` builds `libmain.so` in `build/android-arm64-v8a/`;
 3. `tools/android/apk.sh arm64-v8a` builds the APK in `build/apk/`; install it with `adb install`.
+
+To build the game code on the PC instead (for development), with your extracted game in `extracted/`,
+`make gen PLATFORM=android ABI=arm64-v8a` before step 2 also builds `lasgame.so`. `tools/hot_functions.txt`, the
+functions the device compiles with optimizations, comes from play sessions of the Windows version: `tools/hot_list.py`
+explains how.
 
 ## Bugs and suggestions
 
@@ -60,10 +74,13 @@ game's data folder. Please don't report them to LASRecomp: this port isn't their
 
 - [LASRecomp](https://github.com/peiikai/LASRecomp), by Peiikai and contributors (MIT): the recompiler, the runtime and
   the renderer. Its original README is in [`docs/README-LASRecomp.md`](docs/README-LASRecomp.md).
+- [LASRecompAndroid](https://github.com/mamcjr/LASRecompAndroid), by mamcjr and contributors (MIT): how to build the
+  game's code on the device (the builder's tools, the hot and cold functions).
 - [nxnative](https://github.com/seedds/nxnative), a reference for how this game behaves.
 - [Snapdragon GSR](https://github.com/SnapdragonStudios/snapdragon-gsr) by Qualcomm, AMD FSR 1,
   [lsfg-vk-android](https://github.com/GameNative/lsfg-vk-android) (Lossless Scaling frame generation), Vulkan Memory
-  Allocator, Dear ImGui, SMAA, SDL3, FFmpeg (LGPL), Opus, shaderc and others, each with its own license in
+  Allocator, Dear ImGui, SMAA, SDL3, FFmpeg (LGPL), Opus, shaderc, and for the builder Python, Capstone,
+  Unicorn (GPL 2.0: its source is attached to every release), LZ4, Zig and musl, each with its own license in
   `third_party/` and inside the APK (`assets/licenses`).
 - The code of LASRecomp and of this port is under the MIT license in [`LICENSE`](LICENSE). That license does not cover
   Super Mario RPG or anything else of Nintendo's, nor what is in `third_party/`, which keeps its own license.

@@ -24,6 +24,22 @@ Libraries (built from their sources with tools/android/deps.sh)
   libc++ from the Android NDK (Apache 2.0 with the
   LLVM exceptions) ................................... LLVM-libcxx-NOTICE.txt
 
+The game code builder (builds lasgame.so on the device from your copy of the game; tools/android/gen_deps.sh and
+gen_zip.sh, from LASRecompAndroid by mamcjr, MIT: https://github.com/mamcjr/LASRecompAndroid)
+  The generator, tools/gen.py and what it reads (in assets/gen.zip), is the port's own (MIT, LAS-Recomp-LICENSE.txt).
+  tools/hot_functions.txt is only a list of addresses. Built from their sources with the Android NDK, or official builds:
+  Python 3.14.8 for Android (python.org; PSF license) . Python-LICENSE.txt (libpython3.14.so, libpymain.so, its
+                                                      standard library in gen.zip)
+  Capstone 5.0.7 (3-clause BSD) ...................... Capstone-LICENSE.txt
+  Unicorn 2.1.4 (GPL 2.0) ............................ Unicorn-GPLv2-LICENSE.txt. A separate library the generator loads;
+                                                      its source code is attached to every release:
+                                                      https://github.com/unicorn-engine/unicorn/archive/refs/tags/2.1.4.tar.gz
+  LZ4 1.10.0 (2-clause BSD) .......................... lz4-LICENSE.txt
+  Zig 0.17.0 (MIT; ziglang.org's aarch64-linux build,
+  as libzig.so) ...................................... Zig-LICENSE.txt. It carries LLVM and clang (Apache 2.0 with the
+                                                      LLVM exceptions: LLVM-libcxx-NOTICE.txt)
+  musl's headers and startup code, in zig's lib/ (MIT). musl-COPYRIGHT.txt
+
 Lossless Scaling frame generation (liblsfg.so, built from its sources with tools/lsfg/build.sh)
   lsfg-vk (GameNative's Android branch, MIT) ......... lsfg-vk-LICENSE.txt
   (https://github.com/GameNative/lsfg-vk-android), with DXVK's DXBC translator (zlib, DXVK-dxbc-LICENSE.txt), pe-parse

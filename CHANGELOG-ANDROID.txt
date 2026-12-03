@@ -6,6 +6,61 @@ this version (tools/android/apk.sh: versionName; versionCode = x*10000 + y*100 +
 Base: the Windows port 0.48.0-beta (https://github.com/ElKiro1311/smrpg-recompiled; CHANGELOG.txt has its history up to
 there).
 
+0.12.0-alpha (2026-12-03) — the app prepares the game by itself (no PC needed), and the characters' field shadows
+  1. Installing needs no PC any more. The first time it opens, the app asks for the folder with your dump of the game
+     (its exefs and romfs folders, version 1.0.0) with Android's folder picker, checks it (the build ID of exefs/main,
+     the title in main.npdm, exefs/sdk; game packages such as .nsp or .xci get a message instead), checks the free
+     space, copies it into its own folder (about 6.5 GB) and then builds the game's code (lasgame.so) on the device,
+     with a progress bar and the time left. A copy made by hand into Android/data/org.smrpgrecomp.android/files/
+     extracted/ skips the folder step, as before. The screens are in English and Spanish and work with a controller.
+  2. The builder ships in the APK, from LASRecompAndroid by mamcjr (MIT, https://github.com/mamcjr/LASRecompAndroid):
+     Python 3.14 for Android runs the port's own generator (tools/gen.py, with Capstone, Unicorn and LZ4) on your copy
+     of the game, and Zig 0.17.0 (clang/LLVM, with musl's headers) compiles what it writes (assets/gen.zip;
+     tools/android/gen_deps.sh and gen_zip.sh make it). Nothing of the game is in the APK: the code is generated from
+     your files, on your device.
+  3. Hot and cold functions (also from LASRecompAndroid): tools/hot_functions.txt lists the 21,479 functions that 18
+     play sessions of the Windows version entered more than once (tools/hot_list.py over runtime/fnprof.c's counts:
+     towns, fields, dungeons, the sea, battles, a boss, the menu...). Those are compiled with -O1; the other functions
+     of 1000 bytes or more with optnone, LLVM's fastest code generator: they run at most for a moment of loading, and
+     the biggest compile about 10 times faster. The list holds addresses only. LARECOMP_GAMEBUILD_HOT=0 compiles
+     everything with -O1; LARECOMP_GAMEBUILD_COLD_MIN=<bytes> changes the size.
+  4. No debug information (-g0): Zig's clang wrote it into every object by default, four times the code's own size,
+     and spent about a quarter of each compile on it.
+  5. Temperature: the compilers keep off the fastest core, run two at a time below 75 °C, one from 75 °C and none from
+     85 °C, and they are paused at 90 °C until the CPU is back at 82 °C.
+  6. The build goes on with the app in the background: a foreground service (in Android's list of active apps) keeps
+     the device awake until it ends. If the app is closed, it goes on from where it was the next time
+     (the build cache). "Stop and close" stops it; if it fails, the screen says why, with "Try again" and "Close", and
+     lasrecomp.log has the details.
+  7. When the build ends, Zig's own cache is deleted: it held a second copy of every object, hundreds of MB.
+  8. A game code built for 0.11.0 (on a PC) is refused and built again on the device: the compile flags changed (-g0),
+     and with them its id.
+  9. LICENSES-ANDROID.txt has the builder's licences: Python, Capstone, Unicorn (GPL-2.0: its source ships in every
+     release), LZ4, Zig, musl and LLVM.
+  10. The characters' shadows in the field are drawn on Android. They never were: 0.11.0 brought the Windows fix (its
+     item 5) and its test note said a Toad's shadow showed on the Thor, which was measured wrong (its captures show
+     none). Since 0.3.0 the app turns URP's CopyDepth into an image copy (the squares over the lava), and after that
+     copy the Thor's Adreno (driver 676) rejected every fragment of the shadow decals before their shader ran: the
+     low-resolution depth (LRZ) its depth prepass had built stayed in use, read the wrong way round (the decals test
+     LESS, the prepass GEQUAL), because nothing in between read that depth with a shader any more. Measured with the
+     decal painted a flat colour: 0 % of the screen, against 13.3 % with the game's own shader copy; the depth the
+     decals read was identical. The draws whose depth test runs against the frame's direction now use a fragment
+     shader that writes its own depth (gl_FragDepth, the value the test would use anyway), which the GPU can't test
+     before it runs (runtime/nvn/vulkan/exec.c late_z_draw, ShaderKey.late_z; LARECOMP_VK_LATE_Z=0 turns it off). In
+     the field and in battle only the shadows' shader is one of them.
+  Tested on the AYN Thor (Adreno 740, Android 13) with the test app (the same APK, installed as
+  org.smrpgrecomp.android.test). From a clean install: another version's exefs and a folder without romfs got their
+  messages, the copy took about a minute and the build went on with the app sent home for 100 s. As an update from
+  0.11.0 (its PC-built game code in extracted/): that code was refused and built again in 1685 s (1243 files compiled,
+  99,435 of the 193,605 functions cold; the CPU peaked at 87.2 °C, with one 2-second pause at 90 °C, and the case sensor
+  at 50.3 °C); the next start used it as it was, without copying the old one back, at 60 FPS in the field. Built on the
+  device, the game code runs as fast as 0.11.0's built on a PC, in the same scenes: the game thread's work per frame was
+  2.04 against 1.97 ms in a battle and 5.98 against 5.94 ms in the field. Mushroom Way's boss battle
+  (LARECOMP_BATTLE_TEST 2006) played to its end at 60 FPS (59.3 logic steps a second). Painted a flat colour, the shadow
+  decals cover 13.3 % of the screen at Mario's house (275,483 pixels; with the game's shader copy 275,617; before 0),
+  and Toad's shadow shows in the captures. The generator, run on the Thor with the APK's libraries (Unicorn built again
+  without the build machine's paths), wrote the same 1242 files as the PC (sha256).
+
 0.11.0-alpha (2026-12-02) — the Windows port's fixes up to its 0.57.0-beta: battles, shadows, motion vectors, fades
   Everything the Windows port fixed or added from its 0.49.7 to its 0.57.0 that runs on Android, from its own code (this
   port started from its 0.48.0 and had its runtime up to 0.52.0). What needs Windows or an NVIDIA card stays out: NVIDIA
@@ -83,8 +138,9 @@ there).
   gates ran and skipped (menus 159/0, events 8/0, late update 6063/3033, flows 840/260), the logic stayed at 60 steps
   a second while the Thor drew about 86 FPS, and the fades covered the whole 1720x720 canvas. The quiz minigame held 60
   while it lasted with the field at 120. A Toad's field shadow darkens the lit ground beside his feet by a third (0.8.6:
-  by 4%). GSR 2 ran with the motion vectors copied after their pass. The x86_64 build (the emulator's) compiles but
-  was not run; the released APK carries arm64 only, as before.
+  by 4%) [wrong: on the Thor the shadows were not drawn until 0.12.0, its item 10]. GSR 2 ran with the motion
+  vectors copied after their pass. The x86_64 build (the emulator's) compiles but was not run; the released APK
+  carries arm64 only, as before.
 
 0.10.0-alpha (2026-11-23) — everything in English, and the menu in English and Spanish
   1. The repository is now in English: code comments, log messages, scripts, file names and documents. The README is also in
