@@ -16,6 +16,8 @@ typedef union SDL_Event SDL_Event;
 // Main (UI) thread: returns true if the event was consumed by the menu (the game must not see it).
 bool menu_handle_event(const SDL_Event *e);
 bool menu_is_open(void);
+// Open or close it from code (the pad's layout editor takes the screen, so its row closes the menu).
+void menu_set_open(bool open);
 // Main thread: apply window requests (fullscreen) made from the menu.
 void menu_apply_window_requests(void *sdl_window);
 

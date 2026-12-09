@@ -106,6 +106,20 @@ public class MainActivity extends SDLActivity {
         });
     }
 
+    // Its opacity and size (percent) and the player's layout ("cx,cy,size;...", "" for the pad's own).
+    public void touchPadConfig(final int opacity, final int size, final String pos) {
+        runOnUiThread(() -> {
+            if (pad != null) pad.setConfig(opacity, size, pos == null ? "" : pos);
+        });
+    }
+
+    // The settings' "Edit layout": the pad's controls are dragged and resized until its Done.
+    public void touchPadEdit(final boolean on) {
+        runOnUiThread(() -> {
+            if (pad != null) pad.setEditing(on);
+        });
+    }
+
     // The game code builder's files (assets/gen.zip, tools/android/gen_zip.sh: Python's standard library, the
     // generator, zig's lib/, the headers) into <internal files>/gen, once per install or update, on a thread of its own:
     // tens of thousands of files. gen/.ready marks it done (runtime/gamebuild.c waits for it).

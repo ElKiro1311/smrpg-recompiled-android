@@ -118,6 +118,8 @@ extern "C" void menu_test_open(void) {
     if (getenv("LARECOMP_MENU_TAB")) { extern int g_tab_request_ext; g_tab_request_ext = atoi(getenv("LARECOMP_MENU_TAB")); }
 }
 
+extern "C" void menu_set_open(bool open) { set_open(open); }
+
 void menu_tabs_focus(bool first_tab);
 static Settings g_settings_at_open;  // (SMRPG) the settings when the menu opened: "Undo changes"
 static void set_open(bool open) {

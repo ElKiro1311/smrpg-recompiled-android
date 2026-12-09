@@ -82,6 +82,11 @@ Settings g_settings = {
 #ifndef __APPLE__
     .bg_input = true,  // (as before the setting; on macOS it needs Input Monitoring permission, so Off there)
 #endif
+    // (SMRPG, Android) the on-screen pad: on while no controller is used, see-through 60 %, at its own size, where it
+    // comes (touch_layout 0)
+    .touch_mode = TOUCH_AUTO,
+    .touch_opacity = 60,
+    .touch_size = 100,
 };
 
 // The game's own text languages: its RomFS carries these per region (regionUS/USen|USes|USfr, regionEU/EUen|EUes|...,
@@ -196,6 +201,22 @@ void settings_resolve_defaults(bool integrated) {
 // (SMRPG) The defaults (the initializer above, before reading larecomp.ini: the menu's "Reset") and the values of this
 // launch (after reading it: what only applies on reopening the game, the language, is compared against them)
 Settings g_settings_defaults, g_settings_boot;
+// (SMRPG, Android) larecomp.ini touch_pos: "cx,cy,size;cx,cy,size;...", thousandths of the width, of the height and of
+// the height, one group per control of the pad (TouchControlsView.java). Anything short or wrong leaves the pad's own.
+void settings_touch_pos_load(const char *val) {
+    int n = 0;
+    const char *p = val;
+    while (*p && n < N_TOUCH_POS) {
+        char *end;
+        long v = strtol(p, &end, 10);
+        if (end == p) break;
+        g_settings.touch_pos[n++] = (int)v;
+        p = end;
+        while (*p == ',' || *p == ';' || *p == ' ') p++;
+    }
+    g_settings.touch_layout = n == N_TOUCH_POS;
+}
+
 static void settings_load_file(void);
 void settings_load(void) {
     static bool loaded;
@@ -233,15 +254,15 @@ void settings_reset_audio(void) {
 static void settings_load_file(void) {
     FILE *f = fopen(SETTINGS_FILE, "r");
     if (!f) return;
-    char line[256];
+    char line[1024];
     bool tip_key = false, aspect_key = false;
     bool window_mode_read = false;  // (SMRPG: window_mode overrides the old fullscreen)
     bool shader_compile_read = false;  // (and shader_compile the old shader_wait)
     while (fgets(line, sizeof line, f)) {
         line[strcspn(line, "\r\n")] = 0;
         char key[64];
-        char val[128] = {0};
-        int fields = sscanf(line, " %63[^= ] = %127[^\n]", key, val);
+        char val[512] = {0};  // (the pad's layout - touch_pos - is a long line of numbers)
+        int fields = sscanf(line, " %63[^= ] = %511[^\n]", key, val);
         if (fields < 1) continue;
         if (!strcmp(key, "rando_seed")) {
             strlcpy(g_settings.rando_seed, val, sizeof g_settings.rando_seed);
@@ -354,6 +375,11 @@ static void settings_load_file(void) {
         else if (!strcmp(key, "rumble_strength")) g_settings.rumble_strength = atoi(val);
         else if (!strcmp(key, "controller_light")) g_settings.controller_light = atoi(val) != 0;
         else if (!strcmp(key, "background_input")) g_settings.bg_input = atoi(val) != 0;
+        else if (!strcmp(key, "touch_mode"))
+            g_settings.touch_mode = !strcmp(val, "always") ? TOUCH_ALWAYS : !strcmp(val, "off") ? TOUCH_OFF : TOUCH_AUTO;
+        else if (!strcmp(key, "touch_opacity")) g_settings.touch_opacity = atoi(val);
+        else if (!strcmp(key, "touch_size")) g_settings.touch_size = atoi(val);
+        else if (!strcmp(key, "touch_pos")) settings_touch_pos_load(val);
         else if (!strcmp(key, "move_360")) g_settings.move_360 = atoi(val) != 0;
         else if (!strcmp(key, "blur_removal")) g_settings.blur_removal = atoi(val) != 0;
         else if (!strcmp(key, "hide_hero_icon")) g_settings.hide_hero_icon = atoi(val) != 0;
@@ -430,6 +456,14 @@ static void settings_load_file(void) {
     if (g_settings.volume < 0) g_settings.volume = 0;
     if (g_settings.volume > 2) g_settings.volume = 2;
     if (g_settings.rumble_strength < 25 || g_settings.rumble_strength > 100) g_settings.rumble_strength = 100;
+    // (SMRPG, Android) the pad's own numbers, whatever the file says
+    if (g_settings.touch_mode < TOUCH_AUTO || g_settings.touch_mode > TOUCH_OFF) g_settings.touch_mode = TOUCH_AUTO;
+    if (g_settings.touch_opacity < 20 || g_settings.touch_opacity > 100) g_settings.touch_opacity = 60;
+    if (g_settings.touch_size < 50 || g_settings.touch_size > 150) g_settings.touch_size = 100;
+    for (int i = 0; i < N_TOUCH_POS && g_settings.touch_layout; i++) {
+        int lo = i % 3 == 2 ? 20 : 0, hi = i % 3 == 2 ? 300 : 1000;
+        if (g_settings.touch_pos[i] < lo || g_settings.touch_pos[i] > hi) g_settings.touch_layout = 0;
+    }
     LOG("[settings] loaded %s\n", SETTINGS_FILE);
 }
 
@@ -489,6 +523,18 @@ void settings_save(void) {
     fprintf(f, "rumble_strength = %d\n", g_settings.rumble_strength);
     fprintf(f, "controller_light = %d\n", g_settings.controller_light);
     fprintf(f, "background_input = %d\n", g_settings.bg_input);
+    // (SMRPG, Android) the on-screen pad
+    fprintf(f, "touch_mode = %s\n", g_settings.touch_mode == TOUCH_ALWAYS ? "always"
+                                    : g_settings.touch_mode == TOUCH_OFF ? "off" : "auto");
+    fprintf(f, "touch_opacity = %d\n", g_settings.touch_opacity);
+    fprintf(f, "touch_size = %d\n", g_settings.touch_size);
+    if (g_settings.touch_layout) {  // ("cx,cy,size" per control, thousandths: only when the player moved them)
+        char b[N_TOUCH_POS * 8];
+        size_t o = 0;
+        for (int i = 0; i < N_TOUCH_POS; i++)
+            o += snprintf(b + o, sizeof b - o, "%s%d", i % 3 ? "," : i ? ";" : "", g_settings.touch_pos[i]);
+        fprintf(f, "touch_pos = %s\n", b);
+    }
     fprintf(f, "move_360 = %d\nblur_removal = %d\nhide_hero_icon = %d\n", g_settings.move_360, g_settings.blur_removal,
             g_settings.hide_hero_icon);
     static const char *const prompts[] = {"auto", "nintendo", "xbox", "playstation"};

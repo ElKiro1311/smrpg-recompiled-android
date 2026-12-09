@@ -200,3 +200,44 @@ JNIEXPORT void JNICALL Java_org_smrpgrecomp_android_TouchControlsView_nativeSetT
     (void)clazz;
     input_touch_pad((uint32_t)buttons, lx, ly);
 }
+
+// Its look, and whether the player is moving its controls: MainActivity.touchPadConfig and .touchPadEdit post them to the
+// UI thread. pos: "cx,cy,size" per control in thousandths of the width, the height and the height ("" the pad's own).
+void android_touch_pad_config(int opacity, int size, const char *pos) {
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jobject act = env ? (jobject)SDL_GetAndroidActivity() : NULL;
+    if (!act) return;
+    jmethodID m = a_method(env, act, "touchPadConfig", "(IILjava/lang/String;)V");
+    jstring s = (*env)->NewStringUTF(env, pos ? pos : "");
+    if (m && s) (*env)->CallVoidMethod(env, act, m, (jint)opacity, (jint)size, s);
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    if (s) (*env)->DeleteLocalRef(env, s);
+    (*env)->DeleteLocalRef(env, act);
+}
+
+void android_touch_pad_edit(bool on) {
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jobject act = env ? (jobject)SDL_GetAndroidActivity() : NULL;
+    if (!act) return;
+    jmethodID m = a_method(env, act, "touchPadEdit", "(Z)V");
+    if (m) (*env)->CallVoidMethod(env, act, m, (jboolean)on);
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    (*env)->DeleteLocalRef(env, act);
+}
+
+// Done in the layout editor: what the player moved ("cx,cy,size" per control), or nothing.
+extern void input_touch_layout(const char *pos);  // runtime/hle/input.c
+
+JNIEXPORT void JNICALL Java_org_smrpgrecomp_android_TouchControlsView_nativeTouchEditDone(
+        JNIEnv *env, jclass clazz, jstring pos) {
+    (void)clazz;
+    char buf[1024] = "";
+    if (pos) {
+        const char *u = (*env)->GetStringUTFChars(env, pos, NULL);
+        if (u) {
+            snprintf(buf, sizeof buf, "%s", u);
+            (*env)->ReleaseStringUTFChars(env, pos, u);
+        }
+    }
+    input_touch_layout(buf);
+}

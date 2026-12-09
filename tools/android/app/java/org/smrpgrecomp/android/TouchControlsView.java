@@ -14,6 +14,7 @@ import android.view.View;
 import org.libsdl.app.SDLActivity;
 
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 
 // The on-screen pad, for playing without a controller: a semi-transparent overlay drawn over SDL's surface, the same
@@ -22,15 +23,19 @@ import java.util.Map;
 // SDLActivity.onNativeTouch, exactly as SDL's own surface would send it, so the game keeps seeing fingers where the
 // pad isn't. While the pad is hidden (GONE) it takes no touch at all and everything reaches the surface as before.
 //
-// Which button is held and where the stick is goes to the program (runtime/hle/input.c, input_touch_pad, through
-// nativeSetTouchPad), from this view's thread; that is the only thing the two share. The program decides when the pad
-// is up (MainActivity.touchPadShow): the game running, the settings menu closed and no controller in use.
+// Which buttons are held and where the stick is goes to the program (runtime/hle/input.c, input_touch_pad, through
+// nativeSetTouchPad) from this view's thread: that is the only thing the two share. The program decides when the pad is
+// up (MainActivity.touchPadShow), what it looks like (touchPadConfig) and when its controls are being moved
+// (touchPadEdit); this view only reports where they ended up (nativeTouchEditDone).
 public final class TouchControlsView extends View {
     // The game's buttons, as runtime/hle/input.c numbers them (BTN_A ... BTN_DOWN).
     private static final int BTN_A = 0, BTN_B = 1, BTN_X = 2, BTN_Y = 3, BTN_L = 6, BTN_R = 7, BTN_ZL = 8,
             BTN_ZR = 9, BTN_PLUS = 10, BTN_MINUS = 11, BTN_LEFT = 12, BTN_UP = 13, BTN_RIGHT = 14, BTN_DOWN = 15;
 
     private static native void nativeSetTouchPad(int buttons, float lx, float ly);
+    // Done in the layout editor: "cx,cy,size;cx,cy,size;..." for the controls, in thousandths of the width, of the
+    // height and of the height ("" when nothing was moved).
+    private static native void nativeTouchEditDone(String pos);
 
     private static final int C_STICK = 0, C_DPAD = 1, C_A = 2, C_B = 3, C_X = 4, C_Y = 5, C_L = 6, C_ZL = 7, C_R = 8,
             C_ZR = 9, C_PLUS = 10, C_MINUS = 11, C_SETTINGS = 12, C_COUNT = 13;
@@ -38,12 +43,12 @@ public final class TouchControlsView extends View {
     // The factory layout, for a phone held sideways: the stick and the d-pad down on the left, A B X Y down on the
     // right (Nintendo's places and the console's letters), L and ZL up on the left, R and ZR up on the right, + and -
     // at the top in the middle, and a small settings button in a corner. Nothing in the middle of the screen, where
-    // the game is.
+    // the game is. A player's own layout (touch_pos in larecomp.ini) replaces the centres and sizes one by one.
     //   cx, cy: the centre, as fractions of the width and of the height.
     //   size: the radius of a round control, or half the width of a rectangle, as a fraction of the height, so the pad
     //   keeps its proportions on any screen.
     //   rect: 1 for a rectangle (L, ZL, R, ZR), 0 for a circle.
-    private static final float[][] LAYOUT = {
+    private static final float[][] FACTORY = {
         // cx      cy      size    rect
         {0.135f, 0.715f, 0.135f, 0f},  // the left stick
         {0.135f, 0.345f, 0.078f, 0f},  // the d-pad
@@ -67,13 +72,18 @@ public final class TouchControlsView extends View {
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint edge = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint label = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final RectF box = new RectF();
+    private final RectF box = new RectF(), done = new RectF();
     private final Path dpad = new Path(), armPath = new Path();
+
+    // Where the controls are: the player's layout, or the factory one (setConfig).
+    private final float[] cx = new float[C_COUNT], cy = new float[C_COUNT], sz = new float[C_COUNT];
 
     // A finger's control, for as long as it is down: -1 once it has been given to SDL.
     private final Map<Integer, Integer> owner = new HashMap<Integer, Integer>();
     private final int[] pressed = new int[C_COUNT];
 
+    private int opacity = 60;         // percent, 20..100
+    private int scale = 100;          // percent, 50..150: the controls' size
     private boolean shown;
     private boolean anyPassed;        // a finger of this gesture went to SDL (so a cancel is SDL's too)
     private int mask, sentMask = -1;  // the buttons held, and what was last sent to the program
@@ -82,6 +92,13 @@ public final class TouchControlsView extends View {
     private boolean stickDown;
     private int dpadBit = -1;         // the d-pad's direction while it is held
 
+    // The layout editor: the control a finger has, where it took it, and a two-finger resize.
+    private boolean editing;
+    private int editControl = -1;
+    private float grabX, grabY;
+    private boolean pinching;
+    private float pinch0, pinchSize0;
+
     public TouchControlsView(Context c) {
         super(c);
         fill.setStyle(Paint.Style.FILL);
@@ -89,7 +106,7 @@ public final class TouchControlsView extends View {
         edge.setStrokeWidth(dp(2));
         label.setTextAlign(Paint.Align.CENTER);
         label.setTypeface(Typeface.DEFAULT_BOLD);
-        label.setColor(Color.WHITE);
+        layout("");
         setVisibility(GONE);  // (the program shows it: until then every touch is the surface's)
     }
 
@@ -97,15 +114,68 @@ public final class TouchControlsView extends View {
         return v * getResources().getDisplayMetrics().density + 0.5f;
     }
 
-    // ---- shown or hidden (the program's call, on the UI thread)
+    // ---- up or down (the program's call, on the UI thread)
 
     void setPadVisible(boolean on) {
         if (on == shown) return;
         shown = on;
-        if (!on) releaseAll();  // (nothing of the pad's may stay held while it is away)
+        if (!on) releaseAll();  // (nothing of the pad's stays held while it is away)
         setVisibility(on ? VISIBLE : GONE);
         if (on) invalidate();
         publish();
+    }
+
+    // Opacity and size in percent; pos is the player's layout ("cx,cy,size;..." in thousandths) or "" for the factory
+    // one.
+    void setConfig(int opacity, int size, String pos) {
+        this.opacity = Math.max(20, Math.min(100, opacity));
+        this.scale = Math.max(50, Math.min(150, size));
+        layout(pos);
+        invalidate();
+    }
+
+    void setEditing(boolean on) {
+        if (on == editing) return;
+        editing = on;
+        editControl = -1;
+        pinching = false;
+        if (on) releaseAll();  // (the controls are being moved, not played)
+        publish();
+        invalidate();
+    }
+
+    // The controls' centres and sizes: the factory ones, with the player's own (if any) over them.
+    private void layout(String pos) {
+        for (int i = 0; i < C_COUNT; i++) {
+            cx[i] = FACTORY[i][0];
+            cy[i] = FACTORY[i][1];
+            sz[i] = FACTORY[i][2];
+        }
+        if (pos == null || pos.isEmpty()) return;
+        int n = 0;
+        for (String g : pos.split(";")) {
+            String[] f = g.split(",");
+            if (f.length != 3 || n >= C_COUNT) break;
+            try {
+                cx[n] = Integer.parseInt(f[0].trim()) / 1000f;
+                cy[n] = Integer.parseInt(f[1].trim()) / 1000f;
+                sz[n] = Integer.parseInt(f[2].trim()) / 1000f;
+            } catch (NumberFormatException e) {
+                return;  // (a broken one: the factory layout, all of it)
+            }
+            n++;
+        }
+    }
+
+    // "Done" in the editor: where the controls are now, for the program to keep.
+    private String layoutString() {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < C_COUNT; i++) {
+            if (i > 0) b.append(';');
+            b.append(Math.round(cx[i] * 1000)).append(',').append(Math.round(cy[i] * 1000)).append(',')
+                    .append(Math.round(sz[i] * 1000));
+        }
+        return b.toString();
     }
 
     @Override
@@ -134,9 +204,12 @@ public final class TouchControlsView extends View {
 
     // ---- drawing
 
-    private float px(int i) { return LAYOUT[i][0] * getWidth(); }
-    private float py(int i) { return LAYOUT[i][1] * getHeight(); }
-    private float size(int i) { return LAYOUT[i][2] * getHeight(); }
+    private float px(int i) { return cx[i] * getWidth(); }
+    private float py(int i) { return cy[i] * getHeight(); }
+    private float size(int i) { return sz[i] * getHeight() * scale / 100f; }
+
+    // The player's opacity (20..100 %) as an alpha: 60 % is the 153 the pad first drew with.
+    private int alpha() { return (int) (2.55f * opacity); }
 
     // The pad's colours: a dark fill and a white edge, both see-through, so the game stays readable under it. A
     // control being held is drawn brighter, which is also what the captures show.
@@ -149,7 +222,7 @@ public final class TouchControlsView extends View {
     @Override
     protected void onDraw(Canvas c) {
         super.onDraw(c);
-        final int a = 150;  // (Fase 2: the player's opacity)
+        final int a = alpha();
         drawStick(c, a);
         for (int i = C_DPAD; i < C_COUNT; i++) {
             boolean on = pressed[i] > 0;
@@ -176,7 +249,7 @@ public final class TouchControlsView extends View {
                     fill.setColor(Color.argb(150, 235, 240, 255));
                     c.drawRoundRect(box, arm, arm, fill);
                 }
-            } else if (LAYOUT[i][3] != 0f) {
+            } else if (FACTORY[i][3] != 0f) {
                 box.set(x - r, y - r * 0.55f, x + r, y + r * 0.55f);
                 c.drawRoundRect(box, r * 0.35f, r * 0.35f, fill);
                 c.drawRoundRect(box, r * 0.35f, r * 0.35f, edge);
@@ -192,6 +265,28 @@ public final class TouchControlsView extends View {
                 }
             }
         }
+        if (editing) drawEditor(c);
+    }
+
+    // The editor: a brighter outline on the controls, the one being moved ringed, and Done at the top.
+    private void drawEditor(Canvas c) {
+        doneRect();
+        fill.setColor(Color.argb(235, 40, 90, 190));
+        edge.setColor(Color.argb(255, 235, 240, 255));
+        c.drawRoundRect(done, done.height() * 0.3f, done.height() * 0.3f, fill);
+        c.drawRoundRect(done, done.height() * 0.3f, done.height() * 0.3f, edge);
+        label.setColor(Color.WHITE);
+        text(c, "es".equals(Locale.getDefault().getLanguage()) ? "Listo" : "Done", done.centerX(), done.centerY(),
+             done.height() * 0.44f);
+        if (editControl >= 0) {
+            edge.setColor(Color.argb(255, 235, 240, 255));
+            c.drawCircle(px(editControl), py(editControl), size(editControl) * 1.25f, edge);
+        }
+    }
+
+    private void doneRect() {
+        float w = dp(132), h = dp(46);
+        done.set(getWidth() / 2f - w / 2f, dp(8), getWidth() / 2f + w / 2f, dp(8) + h);
     }
 
     private void text(Canvas c, String s, float x, float y, float size) {
@@ -217,10 +312,10 @@ public final class TouchControlsView extends View {
         int best = -1;
         float bestD = Float.MAX_VALUE;
         for (int i = 0; i < C_COUNT; i++) {
-            float r = size(i) * (i == C_STICK ? 1.35f : LAYOUT[i][3] != 0f ? 1.25f : 1.20f);
+            float r = size(i) * (i == C_STICK ? 1.35f : FACTORY[i][3] != 0f ? 1.25f : 1.20f);
             float dx = x - px(i), dy = y - py(i);
             float d = dx * dx + dy * dy;
-            if (LAYOUT[i][3] != 0f) {  // a rectangle: (x - r, y - 0.55r) .. (x + r, y + 0.55r)
+            if (FACTORY[i][3] != 0f) {  // a rectangle: (x - r, y - 0.55r) .. (x + r, y + 0.55r)
                 if (Math.abs(dx) <= r && Math.abs(dy) <= r * 0.55f) d = Math.abs(dx) * 0.25f;
                 else continue;
             } else if (d > r * r) {
@@ -294,13 +389,72 @@ public final class TouchControlsView extends View {
         stickX = stickY = 0f;
         dpadBit = -1;
         anyPassed = false;
+        editControl = -1;
+        pinching = false;
         refresh();
+    }
+
+    // ---- the layout editor
+
+    // A finger went down in the editor: Done, or a control to drag (and, with a second finger, to resize).
+    private void editDown(float x, float y) {
+        doneRect();
+        if (done.contains(x, y)) {
+            editing = false;
+            editControl = -1;
+            nativeTouchEditDone(layoutString());
+            invalidate();
+            return;
+        }
+        int c = hit(x, y);
+        if (c < 0) return;
+        editControl = c;
+        grabX = x - px(c);
+        grabY = y - py(c);
+        pinching = false;
+        invalidate();
+    }
+
+    private void editMove(MotionEvent ev) {
+        if (editControl < 0) return;
+        if (ev.getPointerCount() >= 2) {  // (two fingers: the size)
+            float d = (float) Math.hypot(ev.getX(0) - ev.getX(1), ev.getY(0) - ev.getY(1));
+            if (!pinching) {
+                pinching = true;
+                pinch0 = Math.max(1f, d);
+                pinchSize0 = sz[editControl];
+            }
+            sz[editControl] = Math.max(0.02f, Math.min(0.30f, pinchSize0 * (d / pinch0)));
+        } else if (!pinching) {  // (one: it follows the finger)
+            cx[editControl] = Math.max(0.02f, Math.min(0.98f, (ev.getX(0) - grabX) / getWidth()));
+            cy[editControl] = Math.max(0.02f, Math.min(0.98f, (ev.getY(0) - grabY) / getHeight()));
+        }
+        invalidate();
     }
 
     @Override
     public boolean onTouchEvent(MotionEvent ev) {
         final int action = ev.getActionMasked();
         final int idx = ev.getActionIndex();
+        if (editing) {  // (the controls are being moved: nothing of this reaches the game)
+            switch (action) {
+                case MotionEvent.ACTION_DOWN:
+                    editDown(ev.getX(), ev.getY());
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    editMove(ev);
+                    break;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    editControl = -1;
+                    pinching = false;
+                    invalidate();
+                    break;
+                default:
+                    break;
+            }
+            return true;
+        }
         switch (action) {
             case MotionEvent.ACTION_DOWN:
             case MotionEvent.ACTION_POINTER_DOWN: {

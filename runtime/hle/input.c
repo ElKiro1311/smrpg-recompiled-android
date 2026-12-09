@@ -44,6 +44,7 @@ static _Atomic uint32_t touch_buttons;             // the game's buttons (BTN_* 
 static _Atomic int32_t touch_lx, touch_ly;         // the pad's left stick; when it is off its rest, it is the stick
 static _Atomic bool pad_used;                      // a controller was used: the pad stays out until the screen is touched
 static _Atomic int touch_shown = -1;               // what the view was last told (-1: never told)
+static _Atomic bool touch_edit;                    // the view is being laid out ("Edit layout" in the menu, Done in the view)
 static int touch_on = -1, touch_log = -1;          // LARECOMP_TOUCH_PAD=0, LARECOMP_LOG_TOUCH=1 (read once)
 
 // Guest IPC threads publish values; only the UI thread touches SDL's pad.
@@ -507,7 +508,7 @@ void input_handle_event(const SDL_Event *e) {
         if (e->gbutton.down && !atomic_load(&pad_used)) {  // (a controller is in use: Auto hides the pad)
             atomic_store(&pad_used, true);
             if (touch_log < 0) touch_log = getenv("LARECOMP_LOG_TOUCH") != NULL;
-            if (touch_log) LOG("[touch] controller button: the pad hides\n");
+            if (touch_log) LOG("[touch] controller button (Auto hides the pad)\n");
         }
         if (e->gbutton.down && e->gbutton.which != TEST_DEVICE && !host_test) use_pad(e->gbutton.which, " (switched)");
         if (pad && e->gbutton.which != TEST_DEVICE && e->gbutton.which != SDL_GetGamepadID(pad)) break;  // (another pad)
@@ -798,9 +799,10 @@ uint64_t input_buttons_now(void) {
 }
 
 // (SMRPG, Android) Whether the pad is up, which its view is told (MainActivity.touchPadShow) only when it changes: up
-// while the game is asking for input, with the settings menu closed and no controller in use (Auto; the settings' own
-// modes come with the settings). LARECOMP_TOUCH_PAD=0 keeps it out altogether, for tests. A hidden pad is GONE, so
-// every touch reaches the surface as it did before there was one.
+// while the game is asking for input, with the settings menu closed and no controller in use (Auto), or always; never
+// with "Off". LARECOMP_TOUCH_PAD=0 keeps it out altogether, for tests. A hidden pad is GONE, so every touch reaches the
+// surface as it did before there was one. The view's own look (opacity, size, layout) and the layout editor go the same
+// way, each only when it changes.
 static void touch_pad_update(bool menu) {
     if (touch_on < 0) {
         const char *v = getenv("LARECOMP_TOUCH_PAD");
@@ -808,13 +810,36 @@ static void touch_pad_update(bool menu) {
     }
 #if defined(__ANDROID__)
     extern void android_touch_pad_show(bool show);
-    int want = touch_on && !menu && !atomic_load(&pad_used);
+    extern void android_touch_pad_config(int opacity, int size, const char *pos);
+    extern void android_touch_pad_edit(bool on);
+    static int s_opacity = -1, s_size = -1, s_layout = -1, s_edit;
+    if (touch_log < 0) touch_log = getenv("LARECOMP_LOG_TOUCH") != NULL;
+    if (g_settings.touch_opacity != s_opacity || g_settings.touch_size != s_size ||
+        g_settings.touch_layout != s_layout) {
+        s_opacity = g_settings.touch_opacity, s_size = g_settings.touch_size, s_layout = g_settings.touch_layout;
+        char pos[N_TOUCH_POS * 9] = "";
+        if (g_settings.touch_layout) {  // ("cx,cy,size" per control, thousandths; empty: the pad's own layout)
+            size_t o = 0;
+            for (int i = 0; i < N_TOUCH_POS; i++)
+                o += snprintf(pos + o, sizeof pos - o, "%s%d", i % 3 ? "," : i ? ";" : "", g_settings.touch_pos[i]);
+        }
+        android_touch_pad_config(g_settings.touch_opacity, g_settings.touch_size, pos);
+        if (touch_log) LOG("[touch] config: opacity %d, size %d, layout %d\n", g_settings.touch_opacity,
+                           g_settings.touch_size, g_settings.touch_layout);
+    }
+    bool edit = atomic_load(&touch_edit);
+    if ((int)edit != s_edit) {
+        s_edit = edit;
+        android_touch_pad_edit(edit);
+        if (touch_log) LOG("[touch] layout editor %s\n", edit ? "up" : "down");
+    }
+    int mode = g_settings.touch_mode;
+    int want = touch_on && (edit || (mode != TOUCH_OFF && !menu && (mode == TOUCH_ALWAYS || !atomic_load(&pad_used))));
     if (want != atomic_load(&touch_shown)) {
         atomic_store(&touch_shown, want);
-        if (touch_log < 0) touch_log = getenv("LARECOMP_LOG_TOUCH") != NULL;
         if (touch_log) {
-            LOG("[touch] pad %s (menu %d, controller used %d)\n", want ? "up" : "hidden", (int)menu,
-                (int)atomic_load(&pad_used));
+            LOG("[touch] pad %s (menu %d, controller used %d, mode %s)\n", want ? "up" : "hidden", (int)menu,
+                (int)atomic_load(&pad_used), mode == TOUCH_ALWAYS ? "always" : mode == TOUCH_OFF ? "off" : "auto");
             __android_log_print(ANDROID_LOG_INFO, "SMRPG-touch", "[touch] pad %s", want ? "up" : "hidden");
         }
         android_touch_pad_show(want != 0);
@@ -822,6 +847,20 @@ static void touch_pad_update(bool menu) {
 #else
     (void)menu;
 #endif
+}
+
+// (SMRPG, Android) The pad's layout editor: "Edit layout" in the settings (runtime/ui/controls_ui.mm) turns it on and the
+// view's Done turns it off, keeping whatever the player moved (pos: "cx,cy,size" per control in thousandths, empty when
+// nothing changed). From the UI thread and from the view's own.
+void input_touch_edit_begin(void) { atomic_store(&touch_edit, true); }
+void input_touch_layout(const char *pos) {
+    if (pos && *pos) settings_touch_pos_load(pos);
+    atomic_store(&touch_edit, false);
+    settings_save();
+}
+void input_touch_layout_reset(void) {
+    g_settings.touch_layout = 0;
+    settings_save();
 }
 
 static int32_t clamp_axis(int32_t v) { return v > 32767 ? 32767 : v < -32767 ? -32767 : v; }

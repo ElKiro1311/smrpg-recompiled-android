@@ -22,6 +22,9 @@ extern "C" {
 int input_pad_family(void);              // runtime/hle/input.c
 SDL_JoystickID input_active_pad(void);   // runtime/hle/input.c: the controller the game reads (0: none yet)
 void input_apply_background(void);
+void input_touch_edit_begin(void);       // runtime/hle/input.c: the on-screen pad's layout editor, and its reset
+void input_touch_layout_reset(void);
+void menu_set_open(bool open);           // runtime/ui/menu.mm: the pad has the screen while its controls are moved
 }
 
 // ------------------------------------------------------------------ Configure inputs: what's on it
@@ -392,6 +395,25 @@ extern "C" void controls_tab_draw(float scale) {
             opt_choice("Confirm in menus", &g_settings.menu_confirm, names, 2, MENU_CONFIRM_CONTROLLER,
                        "Which button confirms in " APP_NAME "'s own menus (not in the game's).");
         }
+#if defined(SMRPG_ANDROID)
+        // (SMRPG, Android) The pad on the screen (TouchControlsView.java): the program decides when it shows
+        // (runtime/hle/input.c touch_pad_update) and the view takes these from there.
+        opt_section("Touch controls");
+        {
+            static const char *const modes[] = {"Auto", "Always", "Off"};
+            opt_choice("Touch controls", &g_settings.touch_mode, modes, 3, TOUCH_AUTO,
+                       "The pad on the screen, for playing without a controller. Auto: it shows while no controller "
+                       "is used, and a touch brings it back. Always: it stays. Off: it is left out.", false);
+        }
+        opt_int("Opacity", &g_settings.touch_opacity, 20, 100, 10, 60, "%d%%", "How see-through the pad is.");
+        opt_int("Size", &g_settings.touch_size, 50, 150, 10, 100, "%d%%", "How big the pad's controls are.");
+        if (opt_link("Edit layout", "Move the pad's controls with one finger and resize them with two. Done, on the "
+                                    "pad, when you finish.")) {
+            input_touch_edit_begin();
+            menu_set_open(false);  // (the pad has the screen while its controls are being moved)
+        }
+        if (opt_button("Reset layout", "Puts the pad's controls back where they come.")) input_touch_layout_reset();
+#endif
         opt_end();
         return;
     }
@@ -408,9 +430,12 @@ extern "C" void controls_tab_draw(float scale) {
         input_apply_background();
 
     opt_section("Movement");
-    opt_toggle("D-pad moves Link", &g_settings.dpad_move, false, "The d-pad moves Link like the control stick.");
-    opt_toggle("360-degree movement", &g_settings.move_360, false,
-               "Link walks in the exact direction of the stick instead of snapping to 8 directions.");
+    opt_toggle(T("D-pad moves Link", "D-pad moves Mario"), &g_settings.dpad_move, false,
+               T("The d-pad moves Link like the control stick.",
+                 "The d-pad moves Mario like the control stick."));
+    opt_toggle(T("360-degree movement", "360-degree movement"), &g_settings.move_360, false,
+               T("Link walks in the exact direction of the stick instead of snapping to 8 directions.",
+                 "Mario walks in the exact direction of the stick instead of snapping to 8 directions."));
 
     opt_section("Controller");
     opt_toggle("Rumble", &g_settings.rumble, true, "Controller vibration.");

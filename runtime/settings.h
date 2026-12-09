@@ -9,6 +9,11 @@ enum { ASPECT_UNLOCKED = 0, ASPECT_ORIGINAL = 1 };
 // (SMRPG) how the window is shown: with a frame, borderless at the monitor's resolution (without being fullscreen) or
 // exclusive fullscreen at the chosen resolution (runtime/ui/menu.mm apply_window_mode)
 enum { WIN_WINDOW = 0, WIN_BORDERLESS = 1, WIN_FULLSCREEN = 2 };
+// (SMRPG, Android) The on-screen pad: when it shows (hle/input.c touch_pad_update), and the controls it has, in the order
+// TouchControlsView.java lists them.
+enum { TOUCH_AUTO = 0, TOUCH_ALWAYS = 1, TOUCH_OFF = 2 };
+#define N_TOUCH_CONTROLS 13
+#define N_TOUCH_POS (N_TOUCH_CONTROLS * 3)
 enum { RES_MATCH = 0, /* 1..8 = 1x..8x */ RES_DYNAMIC = 9, RES_Q75 = 10, RES_Q25 = 11, RES_Q50 = 12,
        // (SMRPG) named resolutions (height in lines; 1080p, 2160p and 4320p are 1x, 2x and 4x) and more percentages
        RES_H720 = 13, RES_H900 = 14, RES_H1440 = 15, RES_H1800 = 16, RES_H2880 = 17, RES_Q67 = 18, RES_Q85 = 19 };
@@ -94,6 +99,15 @@ typedef struct {
     int rumble_strength; // its intensity, percent (25 / 50 / 75 / 100)
     bool controller_light; // the controller's light bar shows Link's health (runtime/led.h, hle/input.c)
     bool bg_input;       // controllers keep working while the window isn't in front (SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS)
+    // (SMRPG, Android) The on-screen pad (runtime/hle/input.c, TouchControlsView.java): when it shows, how see-through
+    // and how big it is, and where its controls are. touch_pos holds, for each control in the view's order, its centre
+    // as thousandths of the width and of the height and its size as thousandths of the height, so a layout made on one
+    // screen works on another.
+    int touch_mode;      // TOUCH_AUTO / TOUCH_ALWAYS / TOUCH_OFF
+    int touch_opacity;   // percent, 20..100
+    int touch_size;      // percent, 50..150
+    int touch_layout;    // 1: touch_pos is the player's layout; 0: the pad's own
+    int touch_pos[N_TOUCH_POS];
     bool move_360;       // analog movement in any direction (the game snaps the stick to 8): runtime/hle/qol.c
     bool blur_removal;   // no tilt-shift blur at the top / bottom of the screen
     bool hide_hero_icon; // no Hero Mode icon on the HUD
@@ -162,6 +176,8 @@ extern Settings g_settings;
 
 void settings_load(void);
 void settings_save(void);
+// (SMRPG, Android) "cx,cy,size;..." (thousandths) from the pad's layout editor or larecomp.ini: settings touch_pos
+void settings_touch_pos_load(const char *val);
 extern Settings g_settings_defaults;  // (SMRPG) the defaults (before reading larecomp.ini)
 extern Settings g_settings_boot;      // (SMRPG) the values of this launch (what requires reopening the game)
 void settings_reset_video(void);      // (SMRPG) the Video settings back to their defaults (not the language)
