@@ -86,6 +86,20 @@ public class MainActivity extends SDLActivity {
         super.onCreate(savedInstanceState);
         // the screen does not turn off while playing (with the controller it is not touched) or preparing
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        // The on-screen pad (TouchControlsView.java), over SDL's surface and under the setup screen. Hidden to begin
+        // with: the program says when to show it (touchPadShow), and while it is hidden it takes no touch at all, so
+        // everything reaches the surface as before.
+        pad = new TouchControlsView(this);
+        addContentView(pad, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                                                       ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    // Called by the program (runtime/platform/android.c, from the game's thread): show or hide the pad. The view only
+    // belongs to the UI thread.
+    public void touchPadShow(final boolean on) {
+        runOnUiThread(() -> {
+            if (pad != null) pad.setPadVisible(on);
+        });
     }
 
     // The game code builder's files (assets/gen.zip, tools/android/gen_zip.sh: Python's standard library, the
@@ -141,6 +155,7 @@ public class MainActivity extends SDLActivity {
     }
 
     private FrameLayout setup;  // over SDL's surface while it is up
+    private TouchControlsView pad;  // the on-screen pad, over SDL's surface (the program decides when it is up)
     private TextView title, message, detail;
     private Bar bar;
     private final Button[] buttons = new Button[2];

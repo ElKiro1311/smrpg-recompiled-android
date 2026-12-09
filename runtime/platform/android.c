@@ -177,3 +177,26 @@ bool android_setup_files(const char *root) {
         SDL_Delay(100);
     }
 }
+
+// ---- the on-screen pad (TouchControlsView.java, runtime/hle/input.c)
+// The program shows or hides it: MainActivity.touchPadShow posts to the UI thread, which is the view's own.
+void android_touch_pad_show(bool show) {
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jobject act = env ? (jobject)SDL_GetAndroidActivity() : NULL;
+    if (!act) return;
+    jmethodID m = a_method(env, act, "touchPadShow", "(Z)V");
+    if (m) (*env)->CallVoidMethod(env, act, m, (jboolean)show);
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    (*env)->DeleteLocalRef(env, act);
+}
+
+// What the pad's view holds (buttons as the game's own bits, the left stick as -1..1), sent from the UI thread:
+// input_touch_pad only stores it in atomics, so nothing here touches SDL or the game's thread.
+extern void input_touch_pad(uint32_t buttons, float lx, float ly);  // runtime/hle/input.c
+
+JNIEXPORT void JNICALL Java_org_smrpgrecomp_android_TouchControlsView_nativeSetTouchPad(
+        JNIEnv *env, jclass clazz, jint buttons, jfloat lx, jfloat ly) {
+    (void)env;
+    (void)clazz;
+    input_touch_pad((uint32_t)buttons, lx, ly);
+}

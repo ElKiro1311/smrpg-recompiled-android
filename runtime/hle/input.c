@@ -4,6 +4,9 @@
 // d-pad, K/J/L/I = A/B/X/Y, Q/E = L/R, 1/3 = ZL/ZR, Enter / Backspace = Plus / Minus, numpad 8/4/5/6 right stick;
 // controller by position, Switch A = east).
 #include <SDL3/SDL.h>
+#if defined(__ANDROID__)
+#include <android/log.h>
+#endif
 #include <ctype.h>
 #include <math.h>
 #include <stdatomic.h>
@@ -32,6 +35,16 @@ static uint8_t keys_down[SDL_SCANCODE_COUNT];
 static SDL_Gamepad *pad;
 static _Atomic int64_t sampling;
 static bool host_test;  // scripted runs must not vibrate the user's controller
+
+// (SMRPG, Android) The on-screen pad: what the player holds on it, sent from the Android UI thread
+// (input_touch_pad, platform/android.c), and whether it is up, which this file decides (touch_pad_update: the game is
+// asking for input, the settings menu is closed and no controller is in use). Only these atomics cross between the two
+// threads: the UI thread never touches SDL's devices, and the game's thread never touches the view.
+static _Atomic uint32_t touch_buttons;             // the game's buttons (BTN_* bits), added to the others
+static _Atomic int32_t touch_lx, touch_ly;         // the pad's left stick; when it is off its rest, it is the stick
+static _Atomic bool pad_used;                      // a controller was used: the pad stays out until the screen is touched
+static _Atomic int touch_shown = -1;               // what the view was last told (-1: never told)
+static int touch_on = -1, touch_log = -1;          // LARECOMP_TOUCH_PAD=0, LARECOMP_LOG_TOUCH=1 (read once)
 
 // Guest IPC threads publish values; only the UI thread touches SDL's pad.
 // The lock also makes paired value snapshots consistent with permission/reset.
@@ -228,6 +241,29 @@ static void note_press(uint64_t down, uint64_t up) {
     if (up) {
         uint64_t u = atomic_fetch_and(&press_unseen, ~up) & up;
         if (u) tap_buttons |= u;
+    }
+}
+
+// What the on-screen pad holds, from the Android UI thread (platform/android.c, TouchControlsView.java): the buttons as
+// the game's own bits and the left stick as -1..1 (up positive). Only atomics are touched here, plus note_press (also
+// atomics), so a tap on the pad that the game hasn't polled yet still reaches it - the same way a controller's does.
+void input_touch_pad(uint32_t buttons, float lx, float ly) {
+    if (touch_log < 0) touch_log = getenv("LARECOMP_LOG_TOUCH") != NULL;
+    uint32_t b = buttons & 0xffffu;
+    int32_t x = (int32_t)(lx * 32767.0f), y = (int32_t)(ly * 32767.0f);
+    if (x > 32767) x = 32767;
+    else if (x < -32767) x = -32767;
+    if (y > 32767) y = 32767;
+    else if (y < -32767) y = -32767;
+    uint32_t before = atomic_exchange(&touch_buttons, b);
+    atomic_store(&touch_lx, x);
+    atomic_store(&touch_ly, y);
+    note_press(b & ~before, before & ~b);
+    if (touch_log) {
+        LOG("[touch] buttons %#x stick %d,%d\n", b, x, y);
+#if defined(__ANDROID__)
+        __android_log_print(ANDROID_LOG_INFO, "SMRPG-touch", "[touch] buttons %#x stick %d,%d", b, x, y);
+#endif
     }
 }
 
@@ -468,6 +504,11 @@ void input_handle_event(const SDL_Event *e) {
         break;
     }
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN: case SDL_EVENT_GAMEPAD_BUTTON_UP:
+        if (e->gbutton.down && !atomic_load(&pad_used)) {  // (a controller is in use: Auto hides the pad)
+            atomic_store(&pad_used, true);
+            if (touch_log < 0) touch_log = getenv("LARECOMP_LOG_TOUCH") != NULL;
+            if (touch_log) LOG("[touch] controller button: the pad hides\n");
+        }
         if (e->gbutton.down && e->gbutton.which != TEST_DEVICE && !host_test) use_pad(e->gbutton.which, " (switched)");
         if (pad && e->gbutton.which != TEST_DEVICE && e->gbutton.which != SDL_GetGamepadID(pad)) break;  // (another pad)
         if (!host_test || e->gbutton.which == TEST_DEVICE) {  // (the press as the event has it, before reading the pad)
@@ -477,6 +518,7 @@ void input_handle_event(const SDL_Event *e) {
         recompute_pad();
         break;
     case SDL_EVENT_GAMEPAD_AXIS_MOTION:
+        if (abs(e->gaxis.value) > 12000) atomic_store(&pad_used, true);  // (a stick or a trigger, not drift)
         if (!host_test && abs(e->gaxis.value) > 24000 && pad_at_rest()) use_pad(e->gaxis.which, " (switched)");
         if (pad && e->gaxis.which != SDL_GetGamepadID(pad)) break;  // (another pad's stick: not the game's)
         if ((e->gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER || e->gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) &&
@@ -491,6 +533,10 @@ void input_handle_event(const SDL_Event *e) {
             }
         }
         recompute_pad();
+        break;
+    case SDL_EVENT_FINGER_DOWN:
+        // (SMRPG, Android) A touch on the screen while the pad is hidden by a controller in use: it comes back.
+        atomic_store(&pad_used, false);
         break;
     }
 }
@@ -746,8 +792,37 @@ void input_frame(uint64_t frame) {
 
 extern bool menu_input_captured(void);  // runtime/ui/menu.mm: overlay menu or name entry up (it has the keys / pad)
 
-// Buttons held right now (keyboard, gamepad, test script), independent of whether the game polls (movies).
-uint64_t input_buttons_now(void) { return (menu_input_captured() ? 0 : key_buttons | pad_buttons) | script_buttons; }
+// Buttons held right now (keyboard, controller, the pad, test script), whether or not the game polls (movies).
+uint64_t input_buttons_now(void) {
+    return (menu_input_captured() ? 0 : key_buttons | pad_buttons | atomic_load(&touch_buttons)) | script_buttons;
+}
+
+// (SMRPG, Android) Whether the pad is up, which its view is told (MainActivity.touchPadShow) only when it changes: up
+// while the game is asking for input, with the settings menu closed and no controller in use (Auto; the settings' own
+// modes come with the settings). LARECOMP_TOUCH_PAD=0 keeps it out altogether, for tests. A hidden pad is GONE, so
+// every touch reaches the surface as it did before there was one.
+static void touch_pad_update(bool menu) {
+    if (touch_on < 0) {
+        const char *v = getenv("LARECOMP_TOUCH_PAD");
+        touch_on = !(v && !strcmp(v, "0"));
+    }
+#if defined(__ANDROID__)
+    extern void android_touch_pad_show(bool show);
+    int want = touch_on && !menu && !atomic_load(&pad_used);
+    if (want != atomic_load(&touch_shown)) {
+        atomic_store(&touch_shown, want);
+        if (touch_log < 0) touch_log = getenv("LARECOMP_LOG_TOUCH") != NULL;
+        if (touch_log) {
+            LOG("[touch] pad %s (menu %d, controller used %d)\n", want ? "up" : "hidden", (int)menu,
+                (int)atomic_load(&pad_used));
+            __android_log_print(ANDROID_LOG_INFO, "SMRPG-touch", "[touch] pad %s", want ? "up" : "hidden");
+        }
+        android_touch_pad_show(want != 0);
+    }
+#else
+    (void)menu;
+#endif
+}
 
 static int32_t clamp_axis(int32_t v) { return v > 32767 ? 32767 : v < -32767 ? -32767 : v; }
 
@@ -797,7 +872,12 @@ static void fill_state(Cpu *c) {
         LOG("[input] watching controller object %llx\n", c->x[1] - 8);
     }
     bool menu = menu_input_captured();  // the overlay menu / name entry has the controls (typing there isn't for the game)
-    uint64_t held = key_buttons | pad_buttons;
+    touch_pad_update(menu);
+    // (touch pad) Its buttons are the game's own, so they add to the others. Its stick takes over while it is off its
+    // rest: a thumb on it is saying where to go, and it should not be added to a keyboard's arrows left down.
+    uint32_t tb = menu ? 0 : atomic_load(&touch_buttons);
+    int32_t tx = menu ? 0 : atomic_load(&touch_lx), ty = menu ? 0 : atomic_load(&touch_ly);
+    uint64_t held = key_buttons | pad_buttons | tb;
     atomic_fetch_and(&press_unseen, ~held);  // (the game sees these now)
     static uint64_t tap, tap_frame;  // (pressed and released since the last poll: held for the rest of this frame)
     {
@@ -815,7 +895,8 @@ static void fill_state(Cpu *c) {
         if (g_inject_plus > 0) { until = renderer_present_count() + 10; g_inject_plus = 0; }
         if (renderer_present_count() < until) b |= 1ull << BTN_PLUS;
     }
-    int32_t lx = clamp_axis((menu ? 0 : key_lx + pad_lx) + script_lx), ly = clamp_axis((menu ? 0 : key_ly + pad_ly) + script_ly);
+    int32_t klx = tx || ty ? tx : key_lx + pad_lx, kly = tx || ty ? ty : key_ly + pad_ly;
+    int32_t lx = clamp_axis((menu ? 0 : klx) + script_lx), ly = clamp_axis((menu ? 0 : kly) + script_ly);
     int32_t rx = clamp_axis((menu ? 0 : key_rx + pad_rx) + script_rx), ry = clamp_axis((menu ? 0 : key_ry + pad_ry) + script_ry);
     extern bool mirror_input(void);  // mirror mode, the world on screen (runtime/hle/mirror.c): left and right swap
     bool mirrored = !menu && mirror_input();
@@ -827,7 +908,7 @@ static void fill_state(Cpu *c) {
     // d-pad / arrow keys walk (setting) while the stick is at rest. "At rest" has a dead zone: a controller's stick
     // never reads exactly 0 (a DualSense rests at a few hundred), which used to turn the d-pad off altogether.
     if (!menu && g_settings.dpad_move && (int64_t)lx * lx + (int64_t)ly * ly < 8000ll * 8000) {
-        uint64_t d = key_buttons | pad_buttons | script_buttons;
+        uint64_t d = key_buttons | pad_buttons | tb | script_buttons;
         int dx = (int)((d >> BTN_RIGHT) & 1) - (int)((d >> BTN_LEFT) & 1);
         if (mirrored) dx = -dx;
         int dy = (int)((d >> BTN_UP) & 1) - (int)((d >> BTN_DOWN) & 1);
