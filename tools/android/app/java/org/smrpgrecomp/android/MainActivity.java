@@ -86,6 +86,10 @@ public class MainActivity extends SDLActivity {
         super.onCreate(savedInstanceState);
         // the screen does not turn off while playing (with the controller it is not touched) or preparing
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        // Laid out over the whole display. The navigation bar's 48 dp are otherwise taken from the app's bounds, and
+        // an overlay drawn over SDL's surface (the pad below) is laid out to those - so the game's surface, which is
+        // the whole display, came out cropped at the bottom by exactly that much: 111 rows at 1920x1080 (measured).
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS);
         // The on-screen pad (TouchControlsView.java), over SDL's surface and under the setup screen. Hidden to begin
         // with: the program says when to show it (touchPadShow), and while it is hidden it takes no touch at all, so
         // everything reaches the surface as before.
