@@ -27,6 +27,18 @@ Qué tiene: resolución interna desde 720p, escalado con Snapdragon GSR 1 y GSR 
 fotogramas de Lossless Scaling (con **tu** copia), sombras más nítidas, combates a más de 60 FPS (experimental), texturas
 HD, botones a tu gusto, pausa en segundo plano y menús en inglés y en español. Lo que cambia en cada versión, en inglés: [`CHANGELOG-ANDROID.txt`](CHANGELOG-ANDROID.txt).
 
+## Mando táctil
+
+Sin mando, un mando en la pantalla hace su trabajo: el stick y una cruceta a la izquierda, A B X Y a la derecha con las
+letras de la consola, L y ZL, R y ZR y + y − arriba, y un botón pequeño de ajustes en la esquina inferior izquierda que
+abre este menú (como Atrás). Acepta varios dedos a la vez, cada uno con su control, y un toque que empieza en otro sitio
+llega al juego como siempre. En Automático se aparta mientras se use un mando, y un toque en la pantalla lo devuelve.
+
+**Ajustes > Controles** tiene una sección para él: **Mostrar** (Automático, Siempre, Nunca), **Opacidad**, **Tamaño**,
+**Editar la disposición** (mueve un control con un dedo, cambia su tamaño con dos y dale a «Listo» en el centro de la
+pantalla al acabar) y **Reiniciar la disposición**. Se guardan con los demás ajustes, y el mando se queda fuera del
+recorte de la cámara y de las esquinas redondeadas.
+
 ## Instalar
 
 Todo se hace en el aparato; no hace falta un PC.
