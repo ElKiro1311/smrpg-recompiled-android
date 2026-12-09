@@ -30,9 +30,9 @@ remapping, background pause, and menus in English and Spanish. What changed in e
 
 Without a controller, a pad on the screen does its work: the left stick and a d-pad on the left, A B X Y on the right
 with the console's letters, L and ZL, R and ZR, and + and - at the top, plus a small settings button in the bottom-left
-corner that opens this menu (as Back does). It takes several fingers at once, each one to its own control, and a touch
-that starts anywhere else reaches the game as before. In Auto the pad gets out of the way while a controller is used, and
-a touch on the screen brings it back.
+corner that opens the settings menu (as Back does). It takes several fingers at once, each one to its own control, and a
+touch that starts anywhere else reaches the game as before. In Auto the pad gets out of the way while a controller is
+used, and a touch on the screen brings it back.
 
 **Settings > Controls** has a section for it: **Show** (Auto, Always, Off), **Opacity**, **Size**, **Edit layout** (move
 a control with one finger, resize it with two, and Done in the middle of the screen when you finish) and **Reset

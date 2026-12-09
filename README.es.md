@@ -29,10 +29,11 @@ HD, botones a tu gusto, pausa en segundo plano y menús en inglés y en español
 
 ## Mando táctil
 
-Sin mando, un mando en la pantalla hace su trabajo: el stick y una cruceta a la izquierda, A B X Y a la derecha con las
-letras de la consola, L y ZL, R y ZR y + y − arriba, y un botón pequeño de ajustes en la esquina inferior izquierda que
-abre este menú (como Atrás). Acepta varios dedos a la vez, cada uno con su control, y un toque que empieza en otro sitio
-llega al juego como siempre. En Automático se aparta mientras se use un mando, y un toque en la pantalla lo devuelve.
+Sin mando físico, un mando en la pantalla hace su trabajo: el stick y una cruceta a la izquierda, A B X Y a la derecha
+con las letras de la consola, L y ZL, R y ZR y + y − arriba, y un botón pequeño de ajustes en la esquina inferior
+izquierda que abre el menú de ajustes (como Atrás). Acepta varios dedos a la vez, cada uno con su control, y un toque
+que empieza en otro sitio llega al juego como siempre. En Automático se aparta mientras se use un mando, y un toque en
+la pantalla lo devuelve.
 
 **Ajustes > Controles** tiene una sección para él: **Mostrar** (Automático, Siempre, Nunca), **Opacidad**, **Tamaño**,
 **Editar la disposición** (mueve un control con un dedo, cambia su tamaño con dos y dale a «Listo» en el centro de la
