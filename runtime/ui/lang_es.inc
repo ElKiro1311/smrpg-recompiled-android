@@ -1022,8 +1022,8 @@
  "Mario camina en la dirección exacta del stick en vez de encajar en 8 direcciones."},
 {"Touch controls",
  "Mando táctil"},
-{"The pad on the screen, for playing without a controller. Auto: it shows while no controller is used, and a touch "
- "brings it back. Always: it stays. Off: it is left out.",
+{"When the pad on the screen shows, for playing without a controller. Auto: while no controller is used, and a "
+ "touch brings it back. Always: it stays. Off: it is left out.",
  "El mando en la pantalla, para jugar sin mando. Automático: sale mientras no se use un mando, y un toque lo "
  "devuelve. Siempre: se queda. Desactivado: no sale."},
 {"Auto",
@@ -1044,5 +1044,11 @@
  "Mueve los controles del mando con un dedo y cambia su tamaño con dos. Al acabar, «Listo» en el mando."},
 {"Reset layout",
  "Reiniciar la disposición"},
-{"Puts the pad's controls back where they come.",
- "Devuelve los controles del mando a su sitio de fábrica."},
+{"Puts the pad's controls back in their original places.",
+ "Devuelve los controles del mando a su sitio original."},
+{"Show",
+ "Mostrar"},
+{"Done",
+ "Listo"},
+{"Drag to move, pinch to resize",
+ "Arrastra para mover; con dos dedos, el tamaño."},

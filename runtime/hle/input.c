@@ -21,6 +21,7 @@
 #include "../rumble.h"
 #include "../led.h"
 #include "../ui/menu.h"
+#include "../ui/tr.h"
 
 enum {
     BTN_A = 0, BTN_B, BTN_X, BTN_Y, BTN_LSTICK, BTN_RSTICK, BTN_L, BTN_R, BTN_ZL, BTN_ZR, BTN_PLUS, BTN_MINUS,
@@ -811,7 +812,7 @@ static void touch_pad_update(bool menu) {
 #if defined(__ANDROID__)
     extern void android_touch_pad_show(bool show);
     extern void android_touch_pad_config(int opacity, int size, const char *pos);
-    extern void android_touch_pad_edit(bool on);
+    extern void android_touch_pad_edit(bool on, const char *done, const char *help);
     static int s_opacity = -1, s_size = -1, s_layout = -1, s_edit;
     if (touch_log < 0) touch_log = getenv("LARECOMP_LOG_TOUCH") != NULL;
     if (g_settings.touch_opacity != s_opacity || g_settings.touch_size != s_size ||
@@ -830,7 +831,7 @@ static void touch_pad_update(bool menu) {
     bool edit = atomic_load(&touch_edit);
     if ((int)edit != s_edit) {
         s_edit = edit;
-        android_touch_pad_edit(edit);
+        android_touch_pad_edit(edit, tr("Done"), tr("Drag to move, pinch to resize"));  // (the menu's language, not the system's)
         if (touch_log) LOG("[touch] layout editor %s\n", edit ? "up" : "down");
     }
     int mode = g_settings.touch_mode;

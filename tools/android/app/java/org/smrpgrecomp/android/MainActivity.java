@@ -113,10 +113,11 @@ public class MainActivity extends SDLActivity {
         });
     }
 
-    // The settings' "Edit layout": the pad's controls are dragged and resized until its Done.
-    public void touchPadEdit(final boolean on) {
+    // The settings' "Edit layout": the pad's controls are dragged and resized until its Done. Its two texts come
+    // translated from the program (the menu's language, tr()), so they match the menu and not the system's language.
+    public void touchPadEdit(final boolean on, final String done, final String help) {
         runOnUiThread(() -> {
-            if (pad != null) pad.setEditing(on);
+            if (pad != null) pad.setEditing(on, done, help);
         });
     }
 

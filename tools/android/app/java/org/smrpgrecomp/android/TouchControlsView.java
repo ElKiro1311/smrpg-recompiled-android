@@ -14,7 +14,6 @@ import android.view.View;
 import org.libsdl.app.SDLActivity;
 
 import java.util.HashMap;
-import java.util.Locale;
 import java.util.Map;
 
 // The on-screen pad, for playing without a controller: a semi-transparent overlay drawn over SDL's surface, the same
@@ -92,8 +91,10 @@ public final class TouchControlsView extends View {
     private boolean stickDown;
     private int dpadBit = -1;         // the d-pad's direction while it is held
 
-    // The layout editor: the control a finger has, where it took it, and a two-finger resize.
+    // The layout editor: the control a finger has, where it took it, and a two-finger resize. Its two texts come
+    // translated from the program (tr(): the menu's language), not from the system's.
     private boolean editing;
+    private String doneText = "Done", helpText = "";
     private int editControl = -1;
     private float grabX, grabY;
     private boolean pinching;
@@ -134,8 +135,13 @@ public final class TouchControlsView extends View {
         invalidate();
     }
 
-    void setEditing(boolean on) {
-        if (on == editing) return;
+    void setEditing(boolean on, String done, String help) {
+        if (done != null) doneText = done;
+        if (help != null) helpText = help;
+        if (on == editing) {
+            invalidate();
+            return;
+        }
         editing = on;
         editControl = -1;
         pinching = false;
@@ -268,7 +274,8 @@ public final class TouchControlsView extends View {
         if (editing) drawEditor(c);
     }
 
-    // The editor: a brighter outline on the controls, the one being moved ringed, and Done at the top.
+    // The editor: a brighter outline on the controls, the one being moved ringed, and Done in the middle of the
+    // screen - where nothing of the pad is, so no control is under it - with a line of help below.
     private void drawEditor(Canvas c) {
         doneRect();
         fill.setColor(Color.argb(235, 40, 90, 190));
@@ -276,8 +283,11 @@ public final class TouchControlsView extends View {
         c.drawRoundRect(done, done.height() * 0.3f, done.height() * 0.3f, fill);
         c.drawRoundRect(done, done.height() * 0.3f, done.height() * 0.3f, edge);
         label.setColor(Color.WHITE);
-        text(c, "es".equals(Locale.getDefault().getLanguage()) ? "Listo" : "Done", done.centerX(), done.centerY(),
-             done.height() * 0.44f);
+        text(c, doneText, done.centerX(), done.centerY(), done.height() * 0.44f);
+        if (helpText != null && !helpText.isEmpty()) {
+            label.setColor(Color.argb(235, 255, 255, 255));
+            text(c, helpText, getWidth() / 2f, done.bottom + dp(30), dp(16));
+        }
         if (editControl >= 0) {
             edge.setColor(Color.argb(255, 235, 240, 255));
             c.drawCircle(px(editControl), py(editControl), size(editControl) * 1.25f, edge);
@@ -285,8 +295,9 @@ public final class TouchControlsView extends View {
     }
 
     private void doneRect() {
-        float w = dp(132), h = dp(46);
-        done.set(getWidth() / 2f - w / 2f, dp(8), getWidth() / 2f + w / 2f, dp(8) + h);
+        float w = dp(150), h = dp(50);
+        float mx = getWidth() / 2f, my = getHeight() / 2f;
+        done.set(mx - w / 2f, my - h / 2f, mx + w / 2f, my + h / 2f);
     }
 
     private void text(Canvas c, String s, float x, float y, float size) {

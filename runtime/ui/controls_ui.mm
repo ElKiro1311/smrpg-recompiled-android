@@ -401,18 +401,18 @@ extern "C" void controls_tab_draw(float scale) {
         opt_section("Touch controls");
         {
             static const char *const modes[] = {"Auto", "Always", "Off"};
-            opt_choice("Touch controls", &g_settings.touch_mode, modes, 3, TOUCH_AUTO,
-                       "The pad on the screen, for playing without a controller. Auto: it shows while no controller "
+            opt_choice("Show", &g_settings.touch_mode, modes, 3, TOUCH_AUTO,
+                       "When the pad on the screen shows, for playing without a controller. Auto: while no controller "
                        "is used, and a touch brings it back. Always: it stays. Off: it is left out.", false);
         }
-        opt_int("Opacity", &g_settings.touch_opacity, 20, 100, 10, 60, "%d%%", "How see-through the pad is.");
-        opt_int("Size", &g_settings.touch_size, 50, 150, 10, 100, "%d%%", "How big the pad's controls are.");
+        opt_int("Opacity", &g_settings.touch_opacity, 20, 100, 10, 60, "%d %%", "How see-through the pad is.");
+        opt_int("Size", &g_settings.touch_size, 50, 150, 10, 100, "%d %%", "How big the pad's controls are.");
         if (opt_link("Edit layout", "Move the pad's controls with one finger and resize them with two. Done, on the "
                                     "pad, when you finish.")) {
             input_touch_edit_begin();
             menu_set_open(false);  // (the pad has the screen while its controls are being moved)
         }
-        if (opt_button("Reset layout", "Puts the pad's controls back where they come.")) input_touch_layout_reset();
+        if (opt_button("Reset layout", "Puts the pad's controls back in their original places.")) input_touch_layout_reset();
 #endif
         opt_end();
         return;

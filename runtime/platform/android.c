@@ -215,12 +215,18 @@ void android_touch_pad_config(int opacity, int size, const char *pos) {
     (*env)->DeleteLocalRef(env, act);
 }
 
-void android_touch_pad_edit(bool on) {
+void android_touch_pad_edit(bool on, const char *done, const char *help) {
     JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
     jobject act = env ? (jobject)SDL_GetAndroidActivity() : NULL;
     if (!act) return;
-    jmethodID m = a_method(env, act, "touchPadEdit", "(Z)V");
-    if (m) (*env)->CallVoidMethod(env, act, m, (jboolean)on);
+    jmethodID m = a_method(env, act, "touchPadEdit", "(ZLjava/lang/String;Ljava/lang/String;)V");
+    if (m) {
+        jstring d = (*env)->NewStringUTF(env, done ? done : "");
+        jstring h = (*env)->NewStringUTF(env, help ? help : "");
+        (*env)->CallVoidMethod(env, act, m, (jboolean)on, d, h);
+        if (d) (*env)->DeleteLocalRef(env, d);
+        if (h) (*env)->DeleteLocalRef(env, h);
+    }
     if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
     (*env)->DeleteLocalRef(env, act);
 }
