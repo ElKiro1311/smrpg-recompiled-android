@@ -55,6 +55,9 @@ void save_editor_on_open(void);
 void rando_tab_draw(float scale);
 bool warp_tab_draw(float scale);  // warp_tab.mm: true when a warp started
 extern "C" void cheats_draw(float scale);  // cheats.mm
+extern "C" void cheats_smrpg_draw(float scale);  // cheats_smrpg.mm (SMRPG's Cheats tab, id 5 too)
+extern "C" int peek_panel_wanted(void);                      // cheats_smrpg.mm: the Thought Peek panel
+extern "C" void peek_panel_draw(ImVec2 display, float scale);
 extern "C" void difficulty_draw(float scale);  // difficulty.mm
 void controls_tab_draw(float scale);  // controls_ui.mm
 bool controls_ui_took_back(void);
@@ -105,6 +108,10 @@ static void push(const QEvent &e) {
 }
 
 bool menu_is_open(void) { return g_open.load(); }
+#ifndef __ANDROID__  // (SMRPG Android: no update notice; the app is updated by its own channel)
+extern "C" bool update_notice_wants_menu(void);  // (SMRPG: runtime/ui/update_notice.mm)
+extern "C" bool update_notice_draw(float scale);
+#endif
 static void set_open(bool open);
 extern "C" void menu_test_open(void) {
     set_open(true);
@@ -1468,13 +1475,13 @@ static void tab_display_smrpg(void) {
     }
     {
         static const char *sw[] = {"In the background", "Wait", "Balanced"};
-        int si = g_settings.shader_wait >= 0 && g_settings.shader_wait <= 2 ? g_settings.shader_wait : 2;
-        if (opt_choice("Shader compilation", &si, sw, 3, 2, with_impact(IM_SHADERS,
+        int si = g_settings.shader_wait >= 0 && g_settings.shader_wait <= 2 ? g_settings.shader_wait : 1;
+        if (opt_choice("Shader compilation", &si, sw, 3, 1, with_impact(IM_SHADERS,
                        "When something new appears, its shader is prepared (the first time; after that it stays "
-                       "saved). Balanced: waits at most 10 ms per frame, so almost nothing shows up late and there "
-                       "are no long hitches. In the background: no waiting, new things may be missing for an "
-                       "instant. Wait: nothing is ever missing, at the cost of a hitch or two when entering a new "
-                       "area."), false))
+                       "saved). Wait: nothing is ever missing, at the cost of a short pause the first time you "
+                       "enter an area (longer on a slower PC). Balanced: waits at most 10 ms per frame, so there "
+                       "are no long pauses, but on a slower PC new things may show up black or late for a "
+                       "moment. In the background: no waiting, new things may be missing for an instant."), false))
             g_settings.shader_wait = si;
     }
     {
@@ -1668,9 +1675,15 @@ static void tab_audio(void) {
         if (opt_slider("Volume", &pct, 0, 200, 5, 100, "%g%%",
                        "The game's volume. 100% is its own; above that, louder."))
             g_settings.volume = pct / 100.0f;
+        opt_choice("Audio output", &g_settings.audio_out, g_audio_outs, N_AUDIO_OUTS, AUDIO_OUT_AUTO,
+                   "How the sound goes to your speakers or headphones. The game's sound is 5.1. Automatic: 5.1 to "
+                   "5.1 or 7.1 speakers, stereo to everything else. Mono, Stereo, 5.1 and 7.1: always that, mixed "
+                   "by the port; choose the one your speakers or headphones are set to in Windows or your desktop's "
+                   "sound settings (a choice with more channels than they have plays quieter). Applies at once.");
         opt_section("Settings");
-        if (g_settings.volume == g_settings_defaults.volume) opt_disable_next();
-        if (opt_action("Reset audio", "", "Puts the volume back to its default (100%)."))
+        if (g_settings.volume == g_settings_defaults.volume && g_settings.audio_out == g_settings_defaults.audio_out)
+            opt_disable_next();
+        if (opt_action("Reset audio", "", "Puts the volume and the audio output back to their defaults (100%, Automatic)."))
             settings_reset_audio();
         opt_end();
         return;
@@ -1915,8 +1928,8 @@ static void tabs_body(float scale, bool in_game, void (*prelaunch)(float)) {
                                                                 // rest (save editor, randomizer, warps, cheats,
                                                                 // gameplay, cosmetics) is Link's Awakening's and reads
                                                                 // its addresses
-    static const char *names_smrpg[] = {"Video", "Audio", "", "", "", "", "", "", "Controls", "Quit"};
-    static const int order_smrpg[] = {8, 0, 1, 9};
+    static const char *names_smrpg[] = {"Video", "Audio", "", "", "", "Cheats", "", "", "Controls", "Quit"};
+    static const int order_smrpg[] = {8, 0, 1, 5, 9};  // Controls, Video, Audio, Cheats, Quit
     if (!g_game_las) {
         for (int i : order_smrpg)
             if (i != 9 || !prelaunch) tabs[ntabs++] = {tr(names_smrpg[i]), i, true};
@@ -2031,7 +2044,7 @@ static void tabs_body(float scale, bool in_game, void (*prelaunch)(float)) {
                     break;
                 case 3: rando_tab_draw(scale); break;
                 case 4: if (warp_tab_draw(scale)) set_open(false); break;
-                case 5: cheats_draw(scale); break;
+                case 5: if (g_game_las) cheats_draw(scale); else cheats_smrpg_draw(scale); break;
                 case 6: difficulty_draw(scale); break;
                 case 7: tab_cosmetics(); break;
                 case 8: controls_tab_draw(scale); break;
@@ -2073,8 +2086,8 @@ void menu_tabs_draw(float scale, ImFont *font, ImFont *font_big, bool in_game, v
 
 // Whether menu_render draws anything: the menu, the keyboard, an overlay (FPS, inventory, tracker, chaos, race, a
 // pickup card).
-static bool render_needed(bool open, bool kbd, bool inv, bool trk, bool trkd, bool chaos, bool race, bool flyin) {
-    return open || kbd || g_settings.show_fps || inv || trk || trkd || chaos || race || flyin;
+static bool render_needed(bool open, bool kbd, bool inv, bool trk, bool trkd, bool chaos, bool race, bool flyin, bool peek) {
+    return open || kbd || g_settings.show_fps || inv || trk || trkd || chaos || race || flyin || peek;
 }
 
 #ifdef __APPLE__
@@ -2084,15 +2097,22 @@ void menu_render(id<MTLDevice> dev, id<MTLCommandBuffer> cb, id<MTLTexture> targ
 void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
     const double tw = target_w, th = target_h;
 #endif
+#ifndef __ANDROID__
+    if (!g_open.load() && update_notice_wants_menu()) set_open(true);  // (SMRPG: a newer release, its notice)
+#endif
     bool open = g_open.load();
-    bool inv = !open && inventory_overlay_wanted();
-    bool trk = !open && tracker_overlay_wanted();
-    bool trkd = !open && tracker_dungeon_wanted();
-    bool chaos = !open && chaos_overlay_wanted();
+    // (SMRPG: these layers are Link's Awakening's - its inventory, tracker, dungeon map, run timer, pickup cards - and
+    // asking whether they're wanted read its addresses every frame: not in SMRPG)
+    bool las = g_game_las;
+    bool inv = las && !open && inventory_overlay_wanted();
+    bool trk = las && !open && tracker_overlay_wanted();
+    bool trkd = las && !open && tracker_dungeon_wanted();
+    bool chaos = las && !open && chaos_overlay_wanted();
     bool kbd = g_kbd.load() == 1;
-    bool race = race_overlay_wanted();  // (run timer, race seed hash: race_overlay.mm)
-    bool flyin = pickup_flyin_wanted() && !open;  // (a silent pickup's card)
-    if (!render_needed(open, kbd, inv, trk, trkd, chaos, race, flyin)) {
+    bool race = las && race_overlay_wanted();  // (run timer, race seed hash: race_overlay.mm)
+    bool flyin = las && pickup_flyin_wanted() && !open;  // (a silent pickup's card)
+    bool peek = !las && !open && peek_panel_wanted();  // (SMRPG: the Thought Peek panel, in battle)
+    if (!render_needed(open, kbd, inv, trk, trkd, chaos, race, flyin, peek)) {
         if (g_inited) { pthread_mutex_lock(&q_lock); q_events.clear(); pthread_mutex_unlock(&q_lock); }
         g_ov_same = 0;  // (shown again: built afresh first)
         return;
@@ -2117,7 +2137,7 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
         fps_note(now, io.DeltaTime);
         char rk[64];
         // (only the FPS counter and the run timer; input only reaches ImGui while the menu or the name entry is up)
-        if (!open && !kbd && !inv && !trk && !trkd && !chaos && !flyin && race_overlay_key(rk, sizeof rk)) {
+        if (!open && !kbd && !inv && !trk && !trkd && !chaos && !flyin && !peek && race_overlay_key(rk, sizeof rk)) {
             pthread_mutex_lock(&q_lock);
             bool events = !q_events.empty();
             pthread_mutex_unlock(&q_lock);
@@ -2200,6 +2220,7 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
         ImGui::End();
     }
 
+    if (peek) peek_panel_draw(io.DisplaySize, scale);
     if (race) race_overlay_draw(io.DisplaySize, g_menu_font_big, scale);
     if (flyin) pickup_flyin_draw(io.DisplaySize, g_font_big ? g_font_big : ImGui::GetFont(), scale);
     if (trk) tracker_overlay_draw(io.DisplaySize, g_font_big ? g_font_big : ImGui::GetFont());
@@ -2252,6 +2273,9 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
             ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
             (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)))
             set_open(false);
+#ifndef __ANDROID__
+        if (update_notice_draw(scale)) set_open(false);  // (SMRPG) the notice opened the menu and is done with it
+#endif
         ImGui::PopFont();
         g_font_big = keep_big;
         ImGui::End();

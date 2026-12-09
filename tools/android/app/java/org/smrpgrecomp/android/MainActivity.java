@@ -59,9 +59,10 @@ public class MainActivity extends SDLActivity {
     static final int SETUP_HIDE = 0, SETUP_FILES = 1, SETUP_BUILD = 2, SETUP_FAILED = 3;
     static final int ANSWER_NONE = 0, ANSWER_FILES_READY = 1, ANSWER_EXIT = 2, ANSWER_RETRY = 3;
     private static final int PICK_GAME_FOLDER = 0x534d;
-    // Super Mario RPG 1.0.0, the only version the port knows: exefs/main's build ID and main.npdm's title
+    // Super Mario RPG 1.0.0 and 1.0.1, the versions the port knows: exefs/main's build IDs and main.npdm's title
     // (runtime/game_addresses/versions.h; the Windows installer checks the same, tools/installer/installer.c)
-    private static final String GAME_BUILD_ID = "e968832cade2ad7cbd85b6c6dfe1d9c1";
+    private static final String[] GAME_BUILD_IDS = {"e968832cade2ad7cbd85b6c6dfe1d9c1" /* 1.0.0 */,
+                                                   "97f9664cfb2721546954cdeb3b303a4c" /* 1.0.1 */};
     private static final long GAME_TID = 0x0100BC0018138000L;
     // free space wanted beyond the game's files: the game code's build (about 1.5 GB) and some margin
     private static final long BUILD_ROOM = 3L << 30;
@@ -353,12 +354,12 @@ public class MainActivity extends SDLActivity {
     private void showFiles(String problem) {
         title.setText(t("Your game's files", "Los archivos de tu juego"));
         message.setText((problem != null ? problem + "\n\n" : "")
-                        + t("SMRPG Recomp plays your own copy of Super Mario RPG (version 1.0.0, without updates), "
+                        + t("SMRPG Recomp plays your own copy of Super Mario RPG (version 1.0.0 or 1.0.1), "
                             + "dumped from your Switch as files: its exefs and romfs folders. Put them in a folder on "
                             + "this device or on its SD card and choose that folder: they are copied into the app "
                             + "(about 6.5 GB).",
-                            "SMRPG Recomp juega con tu propia copia de Super Mario RPG (versión 1.0.0, sin "
-                            + "actualizaciones), volcada de tu Switch como archivos: sus carpetas exefs y romfs. "
+                            "SMRPG Recomp juega con tu propia copia de Super Mario RPG (versión 1.0.0 o 1.0.1), "
+                            + "volcada de tu Switch como archivos: sus carpetas exefs y romfs. "
                             + "Ponlas en una carpeta de este dispositivo o de su tarjeta SD y elige esa carpeta: se "
                             + "copian a la app (unos 6,5 GB)."));
         bar.setVisibility(View.GONE);
@@ -509,7 +510,7 @@ public class MainActivity extends SDLActivity {
         return v;
     }
 
-    // As the Windows installer's check_exefs: 1.0.0's exefs/main, Super Mario RPG's main.npdm, and exefs/sdk
+    // As the Windows installer's check_exefs: 1.0.0's or 1.0.1's exefs/main, Super Mario RPG's main.npdm, and exefs/sdk
     private String checkExefs(Uri tree, Doc exefs) {
         List<Doc> kids = children(tree, exefs.id);
         byte[] nso = head(tree, child(kids, "main"), 0, 0x60);
@@ -519,11 +520,11 @@ public class MainActivity extends SDLActivity {
         StringBuilder id = new StringBuilder();
         for (int i = 0; i < 16; i++) id.append(String.format(Locale.ROOT, "%02x", nso[0x40 + i] & 0xff));
         Log.i(TAG, "exefs/main: build ID " + id);
-        if (!id.toString().equals(GAME_BUILD_ID))
+        if (!java.util.Arrays.asList(GAME_BUILD_IDS).contains(id.toString()))
             return t("Your copy is another version of the game (build " + id.substring(0, 16) + "): the port only "
-                     + "works with 1.0.0, the base game without updates.",
+                     + "works with 1.0.0 and 1.0.1.",
                      "Tu copia es otra versión del juego (build " + id.substring(0, 16) + "): el port solo funciona "
-                     + "con la 1.0.0, el juego base sin actualizaciones.");
+                     + "con la 1.0.0 y la 1.0.1.");
         Doc npdm = child(kids, "main.npdm");
         byte[] meta = head(tree, npdm, 0, 0x80);
         long aciOff = meta != null && meta[0] == 'M' && meta[1] == 'E' && meta[2] == 'T' && meta[3] == 'A' ? le(meta, 0x70, 4) : 0;

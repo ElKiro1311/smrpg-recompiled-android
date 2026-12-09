@@ -7,6 +7,7 @@ void android_prepare(void);  // runtime/platform/android.c
 #include "platform/android_setup.h"
 #endif
 #include <stdbool.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 

@@ -31,8 +31,12 @@ window at that frame to `build/window.png` and exits.
 | `LARECOMP_FORCE_LAUNCHER` | 1 | Show the start screen even when `LARECOMP_INPUT` is set (which normally skips it). |
 | `LARECOMP_LAUNCHER_AUTOPLAY` | 1, `once` | Press PLAY on the start screen at once. `once`: only the first time, so a "Title screen" reboot stays on the start screen. |
 | `LARECOMP_LAUNCHER_PLAY_AT` | seconds | Press PLAY on the start screen that many seconds in. |
+| `LARECOMP_SETUP_PICK` | folder | (Linux) The setup window (`runtime/ui/setup_linux.mm`) starts on that folder as if the player had chosen it, so a setup runs with no desktop to click in. |
+| `LARECOMP_SETUP_SHOT` | frame | (Linux) Save the setup window at that frame to `build/setup.png` (`LARECOMP_SETUP_SHOT_PATH`), and exit. |
+| `LARECOMP_SETUP_MENU` | 1 | (Linux) Press the setup window's "Add to applications menu" when the game is ready; the countdown goes on and the game starts on its own (it writes to `$XDG_DATA_HOME`, so point that at a scratch folder). With `LARECOMP_SETUP_PICK`, `LARECOMP_SETUP_SHOT`, `LARECOMP_DATA_ROOT` or `LARECOMP_DATA_HOME` set, or in dev mode, a start never moves an existing entry to itself. |
 | `LARECOMP_NO_UPDATE_CHECK` | 1 | Skip the update check on the start screen. |
 | `LARECOMP_INPUT` | script (see below) | Scripted controller input for player 1. Also skips the start screen and blocks your own input. |
+| `LARECOMP_INPUT_REPEAT` | `<from>,<period>` | From frame `<from>` on, play the script's frames `<from>`..`<from>+<period>-1` again and again (hours-long loops). |
 | `LARECOMP_NO_USER_INPUT` | 0 / 1 | Ignore keyboard, mouse and controllers. On by default when a scripted input hook is set; `0` lets your input through during a scripted run. |
 | `LARECOMP_HOST_INPUT` | script (see below) | Scripted host input that goes through the bindings and menus like a player's: keys, controller buttons, typing, mouse, window resize, screenshots. |
 | `LARECOMP_BIND_TEST` | `frame:pad\|key:<input>:<host>,...` | Start a rebind capture of `<input>` (a `bind_*` name such as `a`, `zl`) at that frame and press `<host>` 90 frames later (`esc` cancels, `wait` times out). `frame:reset:pad\|key` resets to defaults. |
@@ -43,6 +47,8 @@ window at that frame to `build/window.png` and exits.
 | `LARECOMP_DATA_ROOT` | folder | Use this folder as the data folder (game files copy, settings, saves, caches). |
 | `LARECOMP_NO_AUDIO` | 1 / 0 | No audio output at all (game and menu sounds). `0` keeps sound. |
 | `LARECOMP_NO_MOVIE_AUDIO` | 1 | Play movies without their audio track. |
+| `LARECOMP_AUDIO_STEREO` | 1 | With Audio output on Automatic: the port's stereo mix (front at full level) even on a 5.1 / 7.1 output device. |
+| `LARECOMP_AUDIO_SDL_DOWNMIX` | 1 | The game's channels as they are, whatever Audio output says: SDL converts them, as before 0.62.0-beta (about 10.6 dB quieter on stereo devices). |
 | `LARECOMP_WINDOW` | `WxH` | Window size in points (default: the remembered size, else 1280x720). Also stops fullscreen. |
 | `LARECOMP_WINDOW_POS` | `x,y` | Window position. |
 | `LARECOMP_HIDDEN` | 1 | Never show the window: renders off screen without taking focus. The game also keeps running when unfocused. |
@@ -230,6 +236,7 @@ The per-GPU default switches are explained, with the GPUs they were tested on, i
 | `LARECOMP_VK_SPLIT_BARRIER` | 0 / 1 | Split pass barriers. Default on for Mali. |
 | `LARECOMP_VK_STACK_ARRAYS` | 0 / 1 | Shader branch stacks as arrays (1) or variables (0). Default variables on Intel, arrays elsewhere. |
 | `LARECOMP_VK_PLACEHOLDER_COLOR` | 0 / 1 | Add a placeholder colour attachment to depth-only passes. Default on for Intel. |
+| `LARECOMP_VK_EDS` | 0 | Create the device without the extended dynamic state feature (on wherever the driver has it: RADV 26.3.0-26.3.1 crashes in the first draw without it). |
 | `LARECOMP_VK_HEAP_DMABUF` | 0 / 1 | Guest heap as driver memory (Linux). Default on for RADV and PanVK. |
 | `LARECOMP_VK_NO_GMEM` | 1 | Don't bind the guest heap to shaders as storage buffers. |
 | `LARECOMP_VK_GMEM_LAZY` | 0 / 1 | Import the heap to the GPU in chunks on demand. Default on where one import can't hold it. |

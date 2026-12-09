@@ -485,6 +485,47 @@ int py_gen(const Paths &P, const char *name, const char *base, const std::wstrin
     return v;
 }
 
+// game_overrides.c with the addresses of the copy's game version (game_addresses.write_overrides: the same text for
+// 1.0.0), to <out>, which is compiled in its place. Here, not in gen.py: the generator loads unicorn
+int py_overrides(const Paths &P, const std::wstring &out, std::string &err) {
+    std::wstring log = P.work + L"\\overrides.log", rc = P.work + L"\\overrides.rc";
+    DeleteFileW(lp(rc).c_str());
+    std::string code =
+        "import sys\n"
+        "_gt = " + pystr(P.py + L"\\gen\\tools") + "\n"
+        "if _gt not in sys.path:\n"
+        "    sys.path.insert(0, _gt)\n"
+        "sys.modules.pop('game_addresses', None)\n"
+        "_log = open(" + pystr(log) + ", 'w', encoding='utf-8', buffering=1)\n"
+        "_rc = 0\n"
+        "try:\n"
+        "    import game_addresses\n"
+        "    game_addresses.write_overrides(" + pystr(P.src + L"\\game_overrides.c") + ", " +
+        pystr(P.game + L"\\exefs\\main") + ", " + pystr(out) + ", _log)\n"
+        "except SystemExit as _e:\n"
+        "    print(_e.code, file=_log)\n"
+        "    _rc = 1\n"
+        "except BaseException:\n"
+        "    import traceback\n"
+        "    traceback.print_exc(file=_log)\n"
+        "    _rc = 1\n"
+        "finally:\n"
+        "    _log.close()\n"
+        "with open(" + pystr(rc) + ", 'w') as _f:\n"
+        "    _f.write(str(_rc))\n";
+    int st = g_py.GILEnsure();
+    int r = g_py.RunSimpleString(code.c_str());
+    g_py.GILRelease(st);
+    std::string rcs, l;
+    if (r == 0 && read_file(rc, rcs) && atoi(rcs.c_str()) == 0) return 0;
+    read_file(log, l);
+    size_t k = l.find_last_not_of("\r\n");
+    l = k == std::string::npos ? "" : l.substr(0, k + 1);
+    size_t s = l.find_last_of('\n');
+    err = TR("the game's replaced functions could not be prepared: ") + (s == std::string::npos ? l : l.substr(s + 1));
+    return 1;
+}
+
 // what the generator has written so far: ": progress <done>/<all> files <chunks>" (its log)
 void gen_progress(const std::wstring &log, uint64_t &ci, uint64_t &all, int &files) {
     std::string t;
@@ -823,6 +864,14 @@ extern "C" __declspec(dllexport) int build_game_code(const wchar_t *dest, int jo
                              L"game_addresses.py"})
         key += file_sha(P.py + L"\\gen\\tools\\" + f);
     key = sha256_hex(key);
+    // (SMRPG) the replaced game functions with this copy's addresses (py_overrides), also when the generated code is
+    // reused: game_overrides.c changes without the generator
+    std::wstring overrides = P.work + L"\game_overrides.c";
+    {
+        std::string err;
+        if (!py_load(P.py, err)) return fail(why, why_cap, TR("the generator does not start: ") + err);
+        if (py_overrides(P, overrides, err) != 0) return fail(why, why_cap, err);
+    }
     std::string done;
     int files[2] = {0, 0};  // chunks of main and sdk
     bool reuse_gen = read_file(P.work + L"\\gen.key", done) && done.compare(0, 64, key) == 0 &&
@@ -909,7 +958,7 @@ extern "C" __declspec(dllexport) int build_game_code(const wchar_t *dest, int jo
     std::atomic<uint64_t> &bytes_done = b.bytes_done;
     std::atomic<bool> &failed = b.failed, &stop = b.stop;
     add_unit(b, P.src + L"\\gamelib_entry.c", "gamelib_entry", "GAMELIB_ID=\"" + full_id + "\"");
-    add_unit(b, P.src + L"\\game_overrides.c", "game_overrides", "");
+    add_unit(b, overrides, "game_overrides", "");
     int njobs = jobs < 1 ? 1 : jobs > 64 ? 64 : jobs;
     std::vector<HANDLE> pool;
     g_last_build = bs;

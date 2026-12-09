@@ -42,6 +42,9 @@ enum { LANG_AUTO = 0, N_LANGUAGES = 12 };
 extern const char *const g_language_codes[N_LANGUAGES];  // what the game is told: "ja", "en-US", "es", ...
 extern const char *const g_language_names[N_LANGUAGES];  // for the menu ("Auto", "Japanese", ..., "Spanish")
 
+enum { AUDIO_OUT_AUTO, AUDIO_OUT_MONO, AUDIO_OUT_STEREO, AUDIO_OUT_51, AUDIO_OUT_71, N_AUDIO_OUTS };
+extern const char *const g_audio_outs[N_AUDIO_OUTS];  // their names in the menu
+
 typedef struct {
     int aspect;          // ASPECT_*: unlocked = fill the window (wider/taller views), original = 16:9 with bars
     bool fullscreen;     // (the same as window_mode != WIN_WINDOW; saved for compatibility)
@@ -61,7 +64,8 @@ typedef struct {
     bool match_refresh;  // (SMRPG Android) the screen refresh rate, matching the game's pace (60 Hz at 60 fps:
                          // smoother); otherwise, the system's (120 Hz on the Thor: less latency). vulkan/vk_pacing.c
     int tex_detail;      // (SMRPG) texture detail: 0 normal, 1 high (LOD bias -0.5), 2 maximum (-1)
-    int shader_wait;     // (SMRPG) 0 draws with new shaders are skipped, 1 they wait, 2 they wait up to 10 ms per frame
+    int shader_wait;     // (SMRPG) 0 draws with new shaders are skipped, 1 they wait (the default from 0.63.0), 2 they
+                         // wait up to 10 ms per frame (the default before); larecomp.ini shader_compile
                          // (exec.c draw_waits_for_build)
     int fsr_mode;        // (SMRPG) 0 native (anti-aliasing), 1 quality (x1.5), 2 balanced (x1.7), 3 performance (x2), 4 ultra (x3)
     int fsr_version;     // (SMRPG) 0 automatic (the best one the GPU can run), 4, 3 (3.1) or 2 (2.3): vulkan/vk_fsr.cpp
@@ -79,6 +83,7 @@ typedef struct {
     bool true_black;     // (SMRPG) true black: the game's color-grading (LUT) black goes to 0 (vulkan/exec.c lut_black_fix)
     int movie_fit;       // (SMRPG) widescreen movies: 0 black bars, 1 fill the screen (hle/movie_fit.c)
     float volume;        // master volume, 1 = 100%
+    int audio_out;       // the audio output (services/audio.c audout_want): AUDIO_OUT_* - automatic, mono, stereo, 5.1, 7.1
     bool reverb;         // room reverb effect
     bool movie_audio;
     bool show_fps;
@@ -111,6 +116,19 @@ typedef struct {
     bool cheat_rupees;   // rupees kept at 9999
     bool cheat_hookshot; // hookshot latches onto any surface (Gameplay tab; runtime/hle/hookshot.c; seeds made with it: always)
     bool no_buff_drops;  // no Guardian Acorns / Pieces of Power (Gameplay tab; runtime/hle/qol.c; seeds made with it: always)
+    // (SMRPG) cheats (Cheats tab, runtime/ui/cheats_smrpg.mm; what they do: runtime/hle/cheats_smrpg.c). All off by default.
+    int cheat_battle_exp;     // won battles give this many times the EXP: 1 (off), 2, 3 or 4
+    int cheat_battle_coins;   // ... the coins
+    int cheat_battle_frog;    // ... the Frog Coins (only battles that give any)
+    bool cheat_action_guide;  // the timing indicator of action commands always shown
+    bool cheat_action_perfect;  // action commands always perfect (timed hits, blocks and specials happen by themselves)
+    bool cheat_one_target;    // a perfect hit damages only its target (not the other enemies as well)
+    bool cheat_field_speed;   // Mario walks and runs 1.5 times as fast in towns and dungeons
+    bool cheat_no_touch;      // touching an ordinary enemy on the field does not start a battle
+    bool cheat_signal_ring;   // the Signal Ring's effect always on (maps with hidden chests)
+    bool cheat_elite;         // one enemy in every ordinary battle is an elite (the game's own "enhanced" enemy)
+    bool cheat_lucky;         // the Lucky egg game after every ordinary battle won
+    bool cheat_peek_panel;    // in battle, a panel with the HP and weaknesses of the enemies already Thought Peeked
     // difficulty (runtime/ui/difficulty.mm)
     float diff_damage;   // damage taken multiplier (1 = normal)
     float walk_speed;    // Link's walking speed multiplier (1 = normal; Gameplay tab, runtime/hle/qol.c)

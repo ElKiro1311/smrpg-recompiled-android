@@ -21,6 +21,11 @@ bool plat_reserve_guest(uint64_t lo, uint64_t hi);
 // Make sure [addr, addr+size) inside the guest window is backed (before the OS itself writes there, e.g.
 // file reads); a no-op where the whole window is backed from the start.
 void plat_commit(uint64_t addr, uint64_t size);
+// The guest gave [addr, addr+size) back (UnmapPhysicalMemory, UnmapMemory: 4 KB-aligned): the host pages wholly inside
+// it are released now (zero again when next touched; still claimed for the guest). Only whole host pages: where they
+// are 16 KB or 64 KB (Apple Silicon, some arm64 Linux kernels) the guest's 4 KB neighbours in the same host page still
+// hold data, so an edge left over keeps its old contents (MapPhysicalMemory zeroes what it maps).
+void plat_release(uint64_t addr, uint64_t size);
 // In-place reboot: every page of [lo, hi) back to zero (and unbacked), the window still claimed.
 bool plat_reset_guest(uint64_t lo, uint64_t hi);
 // Pages of [addr, addr+size) in the guest window the CPU wrote since the last call over them (write tracking: Windows
@@ -65,6 +70,11 @@ static inline void plat_thread_perf_core(int role) { (void)role; }
 
 // ---- process
 void plat_init(void);                                // first thing in main()
+#ifdef _WIN32
+// (SMRPG) "smrpg-recomp.exe --prepare [--game=<copy>]", RecompLauncher's setup step: runs builder\prepare.exe on this
+// program's folder and returns its exit code (runtime/platform/windows.c). main() calls it before plat_init.
+int plat_prepare(void);
+#endif
 // The machine, for the log's first "[info]" line (runtime/main.c): nothing that identifies the player (no user name,
 // no paths). Fields left empty / 0 when unknown.
 typedef struct {
@@ -94,6 +104,9 @@ bool plat_proc_stats(PlatProcStats *s);
 bool plat_gpu_usage(double *pct);
 #if defined(_WIN32) || defined(__linux__)
 void plat_terminate(void);  // end the process now, skipping DLL teardown (exit status 0)
+// (SMRPG) Windows: starts a program with its own window that goes on after the game closes (the update's installer,
+// runtime/ui/update_notice.mm); args: its command line after the program. false: it did not start. Elsewhere: false.
+bool plat_launch_detached(const char *exe, const char *args);
 #endif
 
 // Child processes (seed generator, game-file extraction). stdout + stderr go to log_path (NULL = /dev/null).

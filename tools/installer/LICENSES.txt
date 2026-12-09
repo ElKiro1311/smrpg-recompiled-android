@@ -33,6 +33,8 @@ The program's libraries (the DLLs next to smrpg-recomp.exe); each text is in thi
   with this installer; without it, the generation stays off and the game runs the same.
 
 What builds the game code on your PC (builder\, inside the installer's process)
+  prepare.exe: the installer program itself, without the program inside it: what smrpg-recomp.exe --prepare
+  (RecompLauncher's setup step) runs on this folder. GPL 2, like the installer (below).
   builder.dll: the port's builder (MIT, its sources in sources\installer-source.zip).
   LLVM, clang and lld 23 (libLLVM-23.dll, libclang-cpp.dll; Apache 2.0 with the LLVM exceptions): LLVM-LICENSE.txt, with
   libffi (MIT: libffi-LICENSE.txt), libxml2 (MIT: libxml2-COPYING.txt), zlib (zlib-LICENSE.txt), zstd (zstd-LICENSE.txt)

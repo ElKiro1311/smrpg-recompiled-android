@@ -729,13 +729,13 @@ static void actor_scan_tick(uint64_t frame) {
     LOG("[actorscan] f%llu %d objects with vtable main+%lx\n", (unsigned long long)frame, n, vt);
 }
 
-void give_item_tick(Cpu *c, uint64_t frame) {
-    actor_scan_tick(frame);
+// Link's Awakening's work once per frame (mini-bosses, escapes, the Hint Sheet, softlock rescues, door jumps, pots,
+// souls, the Triforce hunt, flags, enemies, keysanity, silent pickups): it reads LA's addresses
+static void la_ticks(Cpu *c, uint64_t frame) {
     { extern void miniboss_tick(Cpu *, uint64_t); miniboss_tick(c, frame); }
     { extern void escape_tick(Cpu *, uint64_t); escape_tick(c, frame); }
     { extern void hint_sheet_tick(Cpu *, uint64_t); hint_sheet_tick(c, frame); }  // (runtime/hle/hint_sheet.c)
     { extern void rescue_tick(uint64_t); rescue_tick(frame); }  // (softlock rescues: runtime/hle/rescue.c)
-    pane_scan_tick(frame);
     { extern void doorjump_tick(uint64_t frame); doorjump_tick(frame); }
     { extern void pot_regrow_tick(uint64_t frame); pot_regrow_tick(frame); }  // (after doorjump: Link found)
     { extern void souls_tick(uint64_t frame); souls_tick(frame); }  // (boss / mini-boss souls: runtime/hle/souls.c)
@@ -745,6 +745,12 @@ void give_item_tick(Cpu *c, uint64_t frame) {
     { extern void enemy_stairs_tick(void); enemy_stairs_tick(); }  // (after it: Armos stairs flags, enemy_random.c)
     { extern void rt_powder_flag_tick(void); rt_powder_flag_tick(); }  // (found powder: keysanity.c)
     { extern void silent_pickups_tick(uint64_t); silent_pickups_tick(frame); }  // (a silent Heart Container's refill)
+}
+
+void give_item_tick(Cpu *c, uint64_t frame) {
+    actor_scan_tick(frame);
+    if (g_game_las) la_ticks(c, frame);  // (SMRPG: Link's Awakening's, on its addresses: none of them)
+    pane_scan_tick(frame);
     ptrscan_tick(frame);
     memdump_tick(frame);
     find_move_tick(frame);
@@ -836,15 +842,23 @@ HLE_FUNC("_ZNKSt3__120__vector_base_commonILb1EE20__throw_out_of_rangeEv", rt_ve
     FATAL("vector::at out of range (see [oor] lines)\n");
 }
 
-// Any C++ exception the game throws ends the game here: recompiled code can't unwind to a catch, so a throw always
-// ended in std::terminate - "no function at <heap address> (lr=... get_terminate+20)", which says nothing about what
-// was thrown or where (issues #41, #60, #155: an empty event handler, caught by the game on the Switch; hooks.c skips
-// that call now). Name the exception (its type_info, x1) and the game code that threw it, then stop as before.
+// Recompiled code can't unwind a C++ throw to its catch: a throw always ended in std::terminate - "no function at
+// <heap address> (lr=... get_terminate+20)", which says nothing about what was thrown or where (issues #41, #60, #155:
+// an empty event handler, caught by the game on the Switch; hooks.c skips that call now). A C# exception thrown out of
+// a script method Unity called goes back to where IL2CPP catches it on the Switch, when nothing would run on the way
+// (runtime/hle/il2cpp_catch.c, issue #11 of SMRPG). Any other throw ends the game here: name the exception (its
+// type_info, x1; a C# one's class and message), why it couldn't be caught, and the game code that threw it.
+const char *rt_il2cpp_catch(Cpu *c, const char *type);  // (no return when it catches it)
+void rt_il2cpp_describe(uint64_t thrown, char *out, size_t size);
+
 HLE_FUNC("__cxa_throw", rt_cxa_throw) {
     uint64_t ti = c->x[1], nm = ti >= GUEST_LO && ti < GUEST_HI ? LD64(ti + 8) : 0;  // (type_info: vtable, name)
     nm &= ~(1ull << 63);  // (libc++ marks non-unique type names in bit 63)
     const char *type = nm >= GUEST_LO && nm < GUEST_HI ? (const char *)(uintptr_t)nm : "?";
-    LOG("[throw] uncaught C++ exception %.80s thrown at %llx\n", type, (unsigned long long)c->x[30]);
+    const char *why = rt_il2cpp_catch(c, type);
+    char what[320] = "";
+    if (!strcmp(type, "22Il2CppExceptionWrapper")) rt_il2cpp_describe(c->x[0], what, sizeof what);
+    LOG("[throw] uncaught C++ exception %.80s%s thrown at %llx: %s\n", type, what, (unsigned long long)c->x[30], why);
     uint64_t fp = c->x[29];
     for (int i = 0; i < 12 && fp >= GUEST_LO && fp < GUEST_HI; i++, fp = LD64(fp))
         LOG("[throw]   frame %d ret %llx\n", i, (unsigned long long)LD64(fp + 8));

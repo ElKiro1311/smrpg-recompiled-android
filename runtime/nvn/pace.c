@@ -85,8 +85,9 @@ static bool hold_30(bool on) {
     extern uint64_t pace_test_game_mgr;
     uint64_t fw = pace_test_game_mgr;
 #else
-    // (SMRPG: the game manager and its 30 fps mode are Link's Awakening's; here GA(GAME_MGR) points to nothing and
-    // reading it crashed the program the first time it ran slow, e.g. with the emulator's software rendering)
+    // (SMRPG: GAME_MGR and the 30 fps mode's fields are Link's Awakening's, game_addresses.h. In SMRPG that address
+    // holds something else: a PC that couldn't keep 60 fps read a pointer from it as the hold started and crashed, on
+    // the title screen too. SMRPG's own 30 fps mode isn't known: no hold - frames are paced as before)
     if (!g_game_las) return held = false;
     uint64_t fw = *(volatile uint64_t *)(uintptr_t)GA(GAME_MGR);
 #endif

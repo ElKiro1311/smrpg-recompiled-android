@@ -17,8 +17,12 @@ static const char *settings_file(void) {
     return e && *e ? e : "larecomp.ini";
 }
 
+const char *const g_audio_outs[N_AUDIO_OUTS] = {"Automatic", "Mono", "Stereo", "5.1", "7.1"};
+static const char *const k_audio_out_keys[N_AUDIO_OUTS] = {"auto", "mono", "stereo", "5.1", "7.1"};  // (larecomp.ini; else auto)
 const char *const g_enemy_colour_modes[N_ENEMY_COLOUR_MODES] = {"Off", "Random per seed", "Random every load"};
 static const char *const k_enemy_colour_keys[N_ENEMY_COLOUR_MODES] = {"off", "seed", "load"};  // (larecomp.ini)
+// (SMRPG) "Shader compilation", the settings' shader_wait: 0 in the background, 1 wait, 2 balanced (larecomp.ini)
+static const char *const k_shader_compile_keys[3] = {"background", "wait", "balanced"};
 const char *const g_screen_filters[N_SCREEN_FILTERS] = {"Off", "Game Boy", "Game Boy Color", "Grayscale"};
 static const char *const k_screen_filter_keys[N_SCREEN_FILTERS] = {"off", "gameboy", "gameboy_color", "grayscale"};  // (else: off)
 
@@ -42,6 +46,9 @@ Settings g_settings = {
     .diff_damage = 1.0f,
     .walk_speed = 1.0f,
     .walk_speed_dungeons = false,
+    .cheat_battle_exp = 1,  // (SMRPG: the cheats, all off: the multipliers at 1, the rest false / 0)
+    .cheat_battle_coins = 1,
+    .cheat_battle_frog = 1,
     .upscaler = UPSCALE_SHARP,  // (MetalFX on macOS, AMD FSR 1 on Windows)
     .upscaler_auto = true,
     .res_auto = true,
@@ -58,7 +65,8 @@ Settings g_settings = {
                       // with 4096 the shadows' edges half as wide, 2.0 -> 1.0 pixels; 8192 no sharper; 0.11.0-alpha)
     .fps_limit = 60,
     .match_refresh = true,  // (SMRPG Android: at 60 fps, the screen at 60 Hz; vulkan/vk_pacing.c)
-    .shader_wait = 2,
+    .shader_wait = 1,  // (SMRPG: "Wait" from 0.63.0, issue #18: with Balanced a slower PC drew new scenery black or
+                       // not at all while its shaders were being prepared)
     .tex_pack = true,
     .hdr = false,
     .hdr_paper = 200,
@@ -219,6 +227,7 @@ void settings_reset_video(void) {
 void settings_reset_audio(void) {
     const Settings *d = &g_settings_defaults;
     g_settings.volume = d->volume, g_settings.reverb = d->reverb, g_settings.movie_audio = d->movie_audio;
+    g_settings.audio_out = d->audio_out;
 }
 
 static void settings_load_file(void) {
@@ -227,6 +236,7 @@ static void settings_load_file(void) {
     char line[256];
     bool tip_key = false, aspect_key = false;
     bool window_mode_read = false;  // (SMRPG: window_mode overrides the old fullscreen)
+    bool shader_compile_read = false;  // (and shader_compile the old shader_wait)
     while (fgets(line, sizeof line, f)) {
         line[strcspn(line, "\r\n")] = 0;
         char key[64];
@@ -254,6 +264,10 @@ static void settings_load_file(void) {
         }
         else if (!strcmp(key, "volume")) g_settings.volume = (float)atof(val);
         else if (!strcmp(key, "reverb")) g_settings.reverb = atoi(val) != 0;
+        else if (!strcmp(key, "audio_output")) {
+            g_settings.audio_out = AUDIO_OUT_AUTO;
+            for (int i = 0; i < N_AUDIO_OUTS; i++) if (!strcmp(val, k_audio_out_keys[i])) g_settings.audio_out = i;
+        }
         else if (!strcmp(key, "movie_audio")) g_settings.movie_audio = atoi(val) != 0;
         else if (!strcmp(key, "show_fps")) g_settings.show_fps = atoi(val) != 0;
         else if (!strcmp(key, "battles_above_60")) g_settings.battles_above_60 = atoi(val) != 0;
@@ -288,7 +302,13 @@ static void settings_load_file(void) {
         }
         else if (!strcmp(key, "match_refresh")) g_settings.match_refresh = atoi(val) != 0;
         else if (!strcmp(key, "tex_detail")) { int n = atoi(val); g_settings.tex_detail = n < 0 ? 0 : n > 2 ? 2 : n; }
-        else if (!strcmp(key, "shader_wait")) { int n = atoi(val); g_settings.shader_wait = n < 0 || n > 2 ? 2 : n; }
+        else if (!strcmp(key, "shader_compile")) {  // (SMRPG, 0.63.0)
+            for (int i = 0; i < 3; i++) if (!strcmp(val, k_shader_compile_keys[i])) g_settings.shader_wait = i;
+            shader_compile_read = true;
+        } else if (!strcmp(key, "shader_wait")) {  // (before 0.63.0, when Balanced, 2, was the default and every file
+            // got it: a 2 is taken as that default, not as a choice; 0 was chosen. The new key wins in any order)
+            if (!shader_compile_read) g_settings.shader_wait = atoi(val) == 0 ? 0 : 1;
+        }
         else if (!strcmp(key, "fsr_mode")) { int n = atoi(val); g_settings.fsr_mode = n < 0 ? 0 : n > 4 ? 4 : n; }
         else if (!strcmp(key, "fsr_version")) { int n = atoi(val); g_settings.fsr_version = n == 4 || n == 3 || n == 2 ? n : 0; }
         else if (!strcmp(key, "framegen")) g_settings.framegen = atoi(val) != 0;
@@ -366,6 +386,18 @@ static void settings_load_file(void) {
         else if (!strcmp(key, "cheat_rupees")) g_settings.cheat_rupees = atoi(val) != 0;
         else if (!strcmp(key, "cheat_hookshot")) g_settings.cheat_hookshot = atoi(val) != 0;
         else if (!strcmp(key, "no_buff_drops")) g_settings.no_buff_drops = atoi(val) != 0;
+        else if (!strcmp(key, "cheat_battle_exp")) { int n = atoi(val); g_settings.cheat_battle_exp = n < 1 ? 1 : n > 4 ? 4 : n; }
+        else if (!strcmp(key, "cheat_battle_coins")) { int n = atoi(val); g_settings.cheat_battle_coins = n < 1 ? 1 : n > 4 ? 4 : n; }
+        else if (!strcmp(key, "cheat_battle_frog")) { int n = atoi(val); g_settings.cheat_battle_frog = n < 1 ? 1 : n > 4 ? 4 : n; }
+        else if (!strcmp(key, "cheat_action_guide")) g_settings.cheat_action_guide = atoi(val) != 0;
+        else if (!strcmp(key, "cheat_action_perfect")) g_settings.cheat_action_perfect = atoi(val) != 0;
+        else if (!strcmp(key, "cheat_one_target")) g_settings.cheat_one_target = atoi(val) != 0;
+        else if (!strcmp(key, "cheat_field_speed")) g_settings.cheat_field_speed = atoi(val) != 0;
+        else if (!strcmp(key, "cheat_no_touch")) g_settings.cheat_no_touch = atoi(val) != 0;
+        else if (!strcmp(key, "cheat_signal_ring")) g_settings.cheat_signal_ring = atoi(val) != 0;
+        else if (!strcmp(key, "cheat_elite")) g_settings.cheat_elite = atoi(val) != 0;
+        else if (!strcmp(key, "cheat_lucky")) g_settings.cheat_lucky = atoi(val) != 0;
+        else if (!strcmp(key, "cheat_peek_panel")) g_settings.cheat_peek_panel = atoi(val) != 0;
         else if (!strcmp(key, "diff_damage")) g_settings.diff_damage = (float)atof(val);
         else if (!strcmp(key, "walk_speed")) g_settings.walk_speed = (float)atof(val);
         else if (!strcmp(key, "walk_speed_dungeons")) g_settings.walk_speed_dungeons = atoi(val) != 0;
@@ -414,6 +446,7 @@ void settings_save(void) {
     else fprintf(f, "out_res = auto\n");
     fprintf(f, "volume = %.2f\n", g_settings.volume);
     fprintf(f, "reverb = %d\n", g_settings.reverb);
+    fprintf(f, "audio_output = %s\n", k_audio_out_keys[g_settings.audio_out >= 0 && g_settings.audio_out < N_AUDIO_OUTS ? g_settings.audio_out : 0]);
     fprintf(f, "movie_audio = %d\n", g_settings.movie_audio);
     fprintf(f, "show_fps = %d\n", g_settings.show_fps);
     fprintf(f, "battles_above_60 = %d\n", g_settings.battles_above_60);
@@ -430,7 +463,8 @@ void settings_save(void) {
     fprintf(f, "fps_limit = %d\n", g_settings.fps_limit);
     fprintf(f, "match_refresh = %d\n", g_settings.match_refresh ? 1 : 0);
     fprintf(f, "tex_detail = %d\n", g_settings.tex_detail);
-    fprintf(f, "shader_wait = %d\n", g_settings.shader_wait);
+    fprintf(f, "shader_compile = %s\n",
+            k_shader_compile_keys[g_settings.shader_wait >= 0 && g_settings.shader_wait <= 2 ? g_settings.shader_wait : 1]);
     fprintf(f, "fsr_mode = %d\n", g_settings.fsr_mode);
     fprintf(f, "fsr_version = %d\n", g_settings.fsr_version);
     fprintf(f, "framegen = %d\n", g_settings.framegen ? 1 : 0);
@@ -476,6 +510,14 @@ void settings_save(void) {
             g_settings.cheat_rupees);
     fprintf(f, "cheat_hookshot = %d\n", g_settings.cheat_hookshot);
     fprintf(f, "no_buff_drops = %d\n", g_settings.no_buff_drops);
+    fprintf(f, "cheat_battle_exp = %d\ncheat_battle_coins = %d\ncheat_battle_frog = %d\n", g_settings.cheat_battle_exp,
+            g_settings.cheat_battle_coins, g_settings.cheat_battle_frog);
+    fprintf(f, "cheat_action_guide = %d\ncheat_action_perfect = %d\ncheat_one_target = %d\n", g_settings.cheat_action_guide,
+            g_settings.cheat_action_perfect, g_settings.cheat_one_target);
+    fprintf(f, "cheat_field_speed = %d\ncheat_no_touch = %d\ncheat_signal_ring = %d\n", g_settings.cheat_field_speed,
+            g_settings.cheat_no_touch, g_settings.cheat_signal_ring);
+    fprintf(f, "cheat_elite = %d\ncheat_lucky = %d\ncheat_peek_panel = %d\n", g_settings.cheat_elite, g_settings.cheat_lucky,
+            g_settings.cheat_peek_panel);
     fprintf(f, "diff_damage = %.2f\ndiff_ohko = %d\ndiff_hero = %d\n", g_settings.diff_damage, g_settings.diff_ohko,
             g_settings.diff_hero);
     fprintf(f, "walk_speed = %.2f\n", g_settings.walk_speed);

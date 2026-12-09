@@ -517,6 +517,11 @@ def write_if_changed(path, text):
 
 
 def main():
+    if sys.argv[1:2] == ['--write-overrides']:  # (SMRPG: game_addresses.write_overrides)
+        if len(sys.argv) != 5:
+            sys.exit('Usage: gen.py --write-overrides <tools/game_overrides.c> <exefs/main> <output .c>')
+        import game_addresses
+        return game_addresses.write_overrides(*sys.argv[2:])
     ap = argparse.ArgumentParser()
     ap.add_argument('name')
     ap.add_argument('nso')
@@ -552,7 +557,7 @@ def main():
             # instruction patches/hooks are game-specific: SMRPG's own. (SMRPG Android) Their sites are the usual
             # addresses: here, where the code is generated (<base>: moved down by NAME_SHIFT on arm64)
             patches.NAME_SHIFT = NAME_SHIFT
-            PATCHES, HOOKS = {a - NAME_SHIFT: f for a, f in patches.SMRPG_PATCHES.items()}, {}
+            PATCHES, HOOKS = {a - NAME_SHIFT: f for a, f in patches.smrpg_patches(version).items()}, {}
         label, build_id = game_addresses.VERSIONS[version]
         print(f'{args.name}: game version {label} (build {build_id[:16]}), address table {version}', file=sys.stderr)
     starts = m.boundaries()

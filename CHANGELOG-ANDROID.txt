@@ -6,6 +6,59 @@ this version (tools/android/apk.sh: versionName; versionCode = x*10000 + y*100 +
 Base: the Windows port 0.48.0-beta (https://github.com/ElKiro1311/smrpg-recompiled; CHANGELOG.txt has its history up to
 there).
 
+0.13.0-alpha (2026-12-09) — The Windows port's fixes and features up to its 0.64.0-beta
+  1. Super Mario RPG 1.0.1 works too. The app takes a dump of either version (1.0.0 or 1.0.1: it tells them apart by the
+     build ID of exefs/main), checks it, copies it and builds the game's code from it, as the Windows port has done
+     since its 0.60.0. The messages of the first screen say "1.0.0 or 1.0.1". 1.0.1's main program has a little more
+     code, so the places the port patches are somewhere else in it: the port moves them by itself (the same table of
+     places as on Windows).
+  2. A Cheats tab in the menu (Windows 0.64.0): battle EXP, coins and Frog Coins times 2, 3 or 4; the timing indicator
+     always shown; action commands always perfect; perfect hits only on the target; an elite enemy in every battle;
+     always Lucky; a Thought Peek panel with the enemies' HP and weaknesses; field speed x1.5; no battles from touching
+     enemies; Signal Ring always on. All are off by default and saved with the other settings. The game's code gets
+     the small hooks they need, so the first start after updating builds the game's code again on the device.
+  3. The game goes on after the mine cart ride (Windows 0.60.2, issue #11): a C# exception thrown out of a script
+     method that Unity called is now caught where the console catches it, instead of closing the game. On Android the
+     addresses it works with are moved with the rest of the game (runtime/hle/il2cpp_catch.c).
+  4. Shaders (Windows 0.63.0): "Shader compilation" is "Wait" by default, so no draw is skipped while a place's shaders
+     compile (no black silhouettes or missing scenery on a first visit), at the price of a short pause the first time
+     you enter a place; "Balanced" is still in the menu. Scenery drawn with the wrong shader after the game loaded new
+     shaders over old ones (Marrymore's grass as water) is fixed. An older settings file starts in "Wait".
+  5. Video memory: when it runs short, the textures not used for 30 seconds are given back and made again when needed
+     (Windows 0.64.0).
+  6. Sound (Windows 0.62.0): the stereo mix is made by the port, at the console's levels (it was about 10.6 dB quieter),
+     and Menu > Audio has an "Audio output" option: Automatic, Mono, Stereo, 5.1 or 7.1.
+  7. Mods of the game's files (Windows 0.58.0): a folder with a mod's romfs, put in the mods folder of the app's data,
+     is laid over the game's files without changing your copy. Mods that change the program (exefs) do not apply.
+     (It came with the merge; not tried on Android yet.)
+  8. Other fixes of the Windows port that come with the merge: a crash when the frame pacer began to hold 30 fps and
+     sharp cutscenes at any internal resolution (0.59.0), and Link's Awakening's leftover checks that no longer run in
+     Super Mario RPG, which saves a little work on every frame (0.59.2).
+  9. What stays out, because it is not for Android: the update notice (0.59.0, 0.59.1), Linux's setup window and
+     --prepare (0.61.0, 0.62.1's Mesa fix), the Windows installer and RecompLauncher (0.58.0, 0.60.1), AMD FSR 3/4 and
+     NVIDIA DLSS, Reflex and Streamline, and the Windows and Linux packages. The app prepares the game by itself, as in
+     0.12.0.
+  10. Addresses: the code that came from the Windows port wrote the game's addresses as they are on the Switch; on
+     Android the game is loaded 0x6000000000 lower, so the cheats' Thought Peek panel, the no-touch-battles check and
+     the C# exception catcher now go through GADDR() like the rest (tools/game_overrides.c, runtime/hle/il2cpp_catch.c).
+  Tested on the AYN Thor (Adreno 740, Android 13) with the test app (org.smrpgrecomp.android.test), updated from
+  0.12.0-alpha:
+  - The update built the game's code again on the device in 150 s: only the 9 pieces that changed were compiled, the
+    other 1234 were reused. The game then started at 57.5 to 60 fps, with no errors.
+  - Cheats, in test battles and on the field: with x2, battle EXP went from 2 to 4 and Frog Coins from 1 to 2; the
+    timing indicator, the perfect action commands and the perfect hits on the target alone logged each time they acted;
+    an elite came in each battle (the orange name, "Special Enemy"); the Thought Peek panel listed both Magmites of a
+    battle and, on the screen, "Magmite HP 77/78, Weak: Ice, Immune: Jump" for the elite, at 60 fps; with "No battles
+    from touching enemies" two battles Mario touched (encounters 34 and 35) were skipped, and the game went on. Not
+    tried on Android: field speed, "Always Lucky" (the test battle did not end in time) and the Signal Ring.
+  - Shader compilation "Wait": no draw was skipped in any of the test runs (0 skipped).
+  - Video memory: the texture eviction is on (the log says so); in these short runs no texture had to be given back.
+  - 1.0.1: the app's check takes its build ID, and its game code was generated for arm64 on a PC with every patch in
+    place (the 38 battle gates and the 12 cheat hooks, as with 1.0.0) and compiled for aarch64 with no errors; not yet
+    tried on a device.
+  - Not tried on Android yet: the end of the mine cart ride, the Audio output option (the test runs have no sound) and
+    mods.
+
 0.12.0-alpha (2026-12-03) — the app prepares the game by itself (no PC needed), and the characters' field shadows
   1. Installing needs no PC any more. The first time it opens, the app asks for the folder with your dump of the game
      (its exefs and romfs folders, version 1.0.0) with Android's folder picker, checks it (the build ID of exefs/main,

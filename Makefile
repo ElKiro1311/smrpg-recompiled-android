@@ -77,7 +77,8 @@ GAMELIB  := $(B)/lasgame.dylib
 GAMELIB_LDFLAGS := -dynamiclib -undefined dynamic_lookup  # (the runtime functions it calls: the app's own)
 GAMELIB_SHARED := -shared -Wl,-undefined,dynamic_lookup  # (the same, for the start screen's build: zig cc)
 else ifeq ($(PLATFORM),linux)
-EXE      := $(B)/lasrecomp
+# (SMRPG) the application's executable (SMRPG Recomp)
+EXE      := $(B)/smrpg-recomp
 DEPINC   := $(if $(DEPS),-I$(DEPS)/include)
 ifeq ($(ARCH),x86_64)
 GENARCH  ?= -march=x86-64-v3  # as on Windows: AVX2 + FMA for the lifted FP/SIMD code (checked at startup)
@@ -90,12 +91,17 @@ SHADERC  ?= $(shell pkg-config --libs shaderc 2>/dev/null || echo -lshaderc)
 # -rdynamic: crash backtraces name host functions (runtime/platform/linux.c)
 LDFLAGS  := -fuse-ld=lld -rdynamic $(if $(DEPS),-L$(DEPS)/lib) -lSDL3 -lavformat -lavcodec -lavutil -lswscale -lopus \
             -lvulkan $(SHADERC) -lpthread -ldl -lm
-BACKEND_SRC := $(wildcard runtime/nvn/vulkan/*.c) $(wildcard runtime/nvn/vulkan/*.cpp)
+# (SMRPG) AMD FSR 3/4 with its frame generation and NVIDIA Streamline are Windows DLLs: on Linux, the same "not
+# available" as Windows without them (runtime/nvn/vulkan/nosdk/vk_vendor_none.c)
+BACKEND_SRC := $(filter-out %/vk_fsr.cpp %/vk_fg.cpp %/vk_sl.cpp,$(wildcard runtime/nvn/vulkan/*.c) \
+               $(wildcard runtime/nvn/vulkan/*.cpp)) runtime/nvn/vulkan/nosdk/vk_vendor_none.c
 BACKEND_OBJ := $(patsubst runtime/%.cpp,$(B)/rt/%.o,$(patsubst runtime/%.c,$(B)/rt/%.o,$(BACKEND_SRC)))
 IMGUI_OBJ += $(B)/imgui/imgui_impl_vulkan.o
 UIFLAGS  := -x c++  # the .mm UI sources are plain C++ apart from __APPLE__ blocks
 GAMELIB  := $(B)/lasgame.so
-GAMELIB_LDFLAGS := -shared -fuse-ld=lld  # (the runtime functions it calls: the app's own, -rdynamic)
+# (the runtime functions it calls: the app's own, -rdynamic. SMRPG: game_overrides.o goes first, and with multiple
+# definitions of a function the linker keeps the first one, as on Windows)
+GAMELIB_LDFLAGS := -shared -fuse-ld=lld -Wl,--allow-multiple-definition
 GAMELIB_SHARED := -shared
 else ifeq ($(PLATFORM),windows)
 # (SMRPG) the application's executable (SMRPG Recomp)
@@ -178,6 +184,13 @@ BACKEND_SRC := $(filter-out %/vk_fsr.cpp %/vk_fg.cpp,$(wildcard runtime/nvn/vulk
 BACKEND_OBJ := $(patsubst runtime/%.cpp,$(B)/rt/%.o,$(patsubst runtime/%.c,$(B)/rt/%.o,$(BACKEND_SRC)))
 IMGUI_OBJ += $(B)/imgui/imgui_impl_vulkan.o
 UIFLAGS  := -x c++ $(OSFLAGS)
+# (SMRPG Android) of the Windows port's 0.58-0.64 additions that are not for Android, which prepares the game by itself
+# (runtime/platform/android.c, PrepService): Linux's --prepare (prepare_posix.c), its setup window (setup_linux.mm) and the
+# update notice (update_notice.mm: RecompLauncher / GitHub's releases). The cheats (hle/cheats_smrpg.c, ui/cheats_smrpg.mm)
+# and hle/il2cpp_catch.c come in by the wildcards above.
+RT_SRC   := $(filter-out runtime/prepare_posix.c,$(RT_SRC))
+UI_SRC   := $(filter-out %/setup_linux.mm %/update_notice.mm,$(UI_SRC))
+UI_OBJ   := $(patsubst runtime/%.mm,$(B)/rt/%.o,$(UI_SRC))
 GAMELIB  := $(B)/lasgame.so
 # (the game code calls functions of the program: with libmain.so as a dependency, Android's linker resolves them against
 # the one already loaded; game_overrides.o first wins, as on Windows)
@@ -188,13 +201,16 @@ GAMELIB_SHARED := -shared -nostdlib -Wl,-z,max-page-size=16384
 endif
 
 # GAMELIB_ID: what the game code library is built from (the generator, the headers it is compiled against, the
-# flags). A library with another id is rebuilt by the start screen, never loaded.
-GAMELIB_SRCS := tools/game_addresses.py runtime/game_addresses/versions.h $(wildcard runtime/game_addresses/patches_v*.h) tools/gen.py tools/lifter.py tools/analyze.py tools/nso.py tools/passes.py tools/patches.py \
-                tools/simd_c.py tools/rando/patch_variants.json tools/gamelib_entry.c runtime/hle/hle_symbols.txt \
-                runtime/cpu.h runtime/simd.h runtime/simd_fp.h runtime/gamelib.h
+# flags; since 0.64.0 also tools/game_overrides.c, which is compiled into it). A library with another id is rebuilt
+# by the start screen, never loaded.
+GAMELIB_SRCS := tools/game_addresses.py runtime/game_addresses/versions.h $(wildcard runtime/game_addresses/patches_v*.h) \
+                $(wildcard runtime/game_addresses/smrpg_v*.h) tools/gen.py tools/lifter.py tools/analyze.py tools/nso.py tools/passes.py tools/patches.py \
+                tools/simd_c.py tools/rando/patch_variants.json tools/gamelib_entry.c tools/game_overrides.c \
+                runtime/hle/hle_symbols.txt runtime/cpu.h runtime/simd.h runtime/simd_fp.h runtime/gamelib.h
 GAMELIB_ID := $(shell (cat $(GAMELIB_SRCS); echo '$(GENFLAGS)') | (shasum -a 256 2>/dev/null || sha256sum) | cut -c1-16)
 # GAMELIB_SAME: <this id>:<an earlier id>, the same code (only comments changed in between): the library keeps the earlier
-# id, so that one built then is not built again
+# id, so that one built then is not built again. (0.13.0-alpha: the id changed with the merge of the Windows port 0.64.0,
+# nothing earlier maps to it; PC's pairs are of its own flags and are not copied.)
 GAMELIB_SAME := 6029259eec512740:608e1007d774a82b 32709d08d68d4602:13b01a7623f0509e
 GAMELIB_ID := $(or $(patsubst $(GAMELIB_ID):%,%,$(filter $(GAMELIB_ID):%,$(GAMELIB_SAME))),$(GAMELIB_ID))
 # The library's own id adds the game's main build ID (what `make gen` generated from: $(GEN)/main/main_build_id.txt),
@@ -223,7 +239,13 @@ $(B)/obj/%.o: $(GEN)/%.c runtime/cpu.h runtime/simd.h runtime/simd_fp.h
 	@mkdir -p $(dir $@)
 	@$(CC) $(GENFLAGS) -c $< -o $@
 
-$(B)/obj/tools/game_overrides.o: tools/game_overrides.c runtime/cpu.h
+# (SMRPG) tools/game_overrides.c with its addresses moved to the game version $(GEN) was generated from (gen.py
+# --write-overrides, runtime/game_addresses/smrpg_<version>.h: the same text for 1.0.0). Not in $(GEN)/main: that is
+# the generated code's (GEN_SRC)
+$(GEN)/game_overrides.c: tools/game_overrides.c $(GEN)/main/main_build_id.txt tools/gen.py tools/game_addresses.py \
+                         runtime/game_addresses/versions.h $(wildcard runtime/game_addresses/smrpg_v*.h)
+	$(PY) tools/gen.py --write-overrides $< $(GEN)/main/main_build_id.txt $@
+$(B)/obj/tools/game_overrides.o: $(GEN)/game_overrides.c runtime/cpu.h
 	@mkdir -p $(dir $@)
 	$(CC) $(GENFLAGS) -c $< -o $@
 
@@ -452,6 +474,11 @@ installer: build/gen-venv/.ok $(BUILDER)/builder.dll
 	TMP="$$(cygpath -w build/installer)" TEMP="$$(cygpath -w build/installer)" \
 	$(CC) -O2 -Wall -Wno-unused-function -municode -mwindows $(PATHMAP) '-DINSTALLER_VERSION="$(APP_VER)"' \
 	    tools/installer/installer.c build/installer/installer_res.o -o build/installer/installer.exe $(INST_LIBS)  # (TMP: the one from outside may arrive wrong)
+	! grep -laiF -f build/installer/paths.txt build/installer/installer.exe
+	# (SMRPG) the installer without its payload goes in the program as builder\prepare.exe: what "smrpg-recomp.exe
+	# --prepare", RecompLauncher's setup step, runs on the program's own folder (--in-place), and what builds the game
+	# from the extracted copy when the program came as a zip
+	cp build/installer/installer.exe "$(SMRPG_DIST)/builder/prepare.exe"
 	rm -f "$(INST_EXE)"
 	build/installer/installer.exe --pack "$$(cygpath -w '$(SMRPG_DIST)')" "$$(cygpath -w '$(INST_EXE)')"
 	@ls -la "$(INST_EXE)"

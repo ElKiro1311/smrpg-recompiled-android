@@ -338,6 +338,24 @@ bool vk_vram_budget(uint64_t *usage, uint64_t *budget) {
         if (mp->memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) *usage += b[i].usage, *budget += b[i].budget;
     return *budget > 0;
 }
+// (SMRPG) As vk_vram_budget, but the free space inside VMA's blocks counts as available: VMA keeps a block while any
+// allocation lives in it and fills its free space first, so freed textures barely lower the driver's usage figure.
+// What textures.c's eviction measures against the budget.
+bool vk_vram_pressure(uint64_t *used, uint64_t *budget) {
+    *used = *budget = 0;
+    if (!g_vk.vma) return false;
+    const VkPhysicalDeviceMemoryProperties *mp;
+    vmaGetMemoryProperties(g_vk.vma, &mp);
+    VmaBudget b[VK_MAX_MEMORY_HEAPS];
+    vmaGetHeapBudgets(g_vk.vma, b);
+    for (uint32_t i = 0; i < mp->memoryHeapCount; i++)
+        if (mp->memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) {
+            uint64_t slack = b[i].statistics.blockBytes - b[i].statistics.allocationBytes;
+            *used += b[i].usage > slack ? b[i].usage - slack : 0;
+            *budget += b[i].budget;
+        }
+    return *budget > 0;
+}
 
 // ---- pipeline cache file
 #define PCACHE_FILE "cache/vk_pipelines.bin"
@@ -369,7 +387,7 @@ static void create_device(void) {
     vkEnumerateDeviceExtensionProperties(g_vk.phys, NULL, &ne, NULL);
     VkExtensionProperties *ep = calloc(ne, sizeof *ep);
     vkEnumerateDeviceExtensionProperties(g_vk.phys, NULL, &ne, ep);
-    const char *ext[48];
+    const char *ext[56];  // (the FSR list below stops at 46; up to 6 more follow it)
     uint32_t n_ext = 0;
     ext[n_ext++] = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
     g_vk.custom_border = has_ext(ep, ne, VK_EXT_CUSTOM_BORDER_COLOR_EXTENSION_NAME);
@@ -389,6 +407,8 @@ static void create_device(void) {
     if (timing) ext[n_ext++] = VK_GOOGLE_DISPLAY_TIMING_EXTENSION_NAME;
     // pipeline-building features: logged below (issue #92); dynamic vertex input used, the library one only measured
     bool vids_ext = has_ext(ep, ne, VK_EXT_VERTEX_INPUT_DYNAMIC_STATE_EXTENSION_NAME);
+    // extended dynamic state as an enabled feature (below: the states themselves are core in Vulkan 1.3)
+    bool eds_ext = has_ext(ep, ne, VK_EXT_EXTENDED_DYNAMIC_STATE_EXTENSION_NAME);
 #ifdef VK_EXT_graphics_pipeline_library
     bool gpl_ext = has_ext(ep, ne, VK_EXT_GRAPHICS_PIPELINE_LIBRARY_EXTENSION_NAME) &&
                    has_ext(ep, ne, VK_KHR_PIPELINE_LIBRARY_EXTENSION_NAME);
@@ -464,6 +484,9 @@ static void create_device(void) {
     VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT have_vids = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_INPUT_DYNAMIC_STATE_FEATURES_EXT};
     if (vids_ext) have_vids.pNext = have.pNext, have.pNext = &have_vids;
+    VkPhysicalDeviceExtendedDynamicStateFeaturesEXT have_eds = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT};
+    if (eds_ext) have_eds.pNext = have.pNext, have.pNext = &have_eds;
 #ifdef VK_EXT_graphics_pipeline_library
     VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT have_gpl = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_FEATURES_EXT};
@@ -587,6 +610,25 @@ static void create_device(void) {
     VkPhysicalDeviceVertexInputDynamicStateFeaturesEXT en_vids = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VERTEX_INPUT_DYNAMIC_STATE_FEATURES_EXT, .vertexInputDynamicState = VK_TRUE};
     if (g_vk.vids) en_vids.pNext = f.pNext, f.pNext = &en_vids;
+    // RADV in Mesa 26.3.0 and 26.3.1 (Mesa issue 16948; fixed in 26.3.2) crashes in the first draw whose fragment shader
+    // writes depth while the depth test enable is dynamic (all our pipelines, exec.c DYN), unless the device was created
+    // with extendedDynamicState, graphics pipeline library, shader objects or some of extended dynamic state 3: only
+    // those set up its fragment shader epilog cache. Seen on a ROG Ally (Bazzite, Mesa 26.3.1-2.fc45: SIGSEGV in
+    // radv_shader_part_cache_get from radv_CmdDrawIndexed, before the first picture) and in issue #7 (RX 9060 XT, Arch,
+    // 26.3.1). The states it covers are already core in Vulkan 1.3 and used as such, so turning the feature on changes
+    // nothing else: on for every driver that has the extension. LARECOMP_VK_EDS=0 leaves it off.
+    VkPhysicalDeviceExtendedDynamicStateFeaturesEXT en_eds = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT, .extendedDynamicState = VK_TRUE};
+    {
+        const char *e = getenv("LARECOMP_VK_EDS");
+        bool on = eds_ext && have_eds.extendedDynamicState && !(e && *e && !atoi(e));
+        if (on) {
+            ext[n_ext++] = VK_EXT_EXTENDED_DYNAMIC_STATE_EXTENSION_NAME;
+            en_eds.pNext = f.pNext, f.pNext = &en_eds;
+        }
+        LOG("[vk] extended dynamic state feature: %s\n", on ? "on" : e && *e && !atoi(e) ? "off (LARECOMP_VK_EDS=0)" :
+            !eds_ext ? "off (no VK_EXT_extended_dynamic_state)" : "off (not supported)");
+    }
 #ifdef VK_EXT_graphics_pipeline_library
     VkPhysicalDeviceGraphicsPipelineLibraryFeaturesEXT en_gpl = {
         .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_GRAPHICS_PIPELINE_LIBRARY_FEATURES_EXT, .graphicsPipelineLibrary = VK_TRUE};
@@ -1706,6 +1748,7 @@ void backend_present_now(NvnTexture *t, uint64_t frame) {
         frames = 0;
         last_fps_time = now;
     }
+    vk_textures_evict();  // (SMRPG: video memory under pressure, textures.c)
     static double mem_at = 60.0;  // (memory in steady state: a minute in, then every 10 minutes)
     if (now >= mem_at) { vk_log_memory("playing"); mem_at = now + 600.0; }
 }

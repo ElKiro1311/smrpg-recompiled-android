@@ -223,6 +223,17 @@ bool plat_reset_guest(uint64_t lo, uint64_t hi) {
 
 void plat_commit(uint64_t addr, uint64_t size) { (void)addr; (void)size; }
 
+// (private anonymous memory: the next touch gets a zero page; with write tracking on, the kernel counts it as written)
+void plat_release(uint64_t addr, uint64_t size) {
+    static uint64_t pg;
+    if (!pg) pg = (uint64_t)sysconf(_SC_PAGESIZE);
+    uint64_t a = (addr + pg - 1) & ~(pg - 1), e = (addr + size) & ~(pg - 1);  // (whole host pages only: platform.h)
+    static int nlog;
+    if (a < e && madvise((void *)(uintptr_t)a, e - a, MADV_DONTNEED) && nlog++ < 8)
+        fprintf(stderr, "[plat] release %llx+%llx failed: %s\n", (unsigned long long)a, (unsigned long long)(e - a),
+                strerror(errno));
+}
+
 int plat_written_pages(uint64_t addr, uint64_t size, uint64_t *pages, int max, uint64_t *page) {
     if (g_soft_state) { *page = SOFT_PAGE; return soft_written_pages(addr, size, pages, max); }
     if (g_pagemap < 0 || addr < g_wt_lo || addr + size > g_wt_hi || max <= 0) return -1;
@@ -568,6 +579,7 @@ bool plat_onedrive_synced(const char *dir) { (void)dir; return false; }
 // End the process at once, skipping the library teardown: as on Windows, the GPU driver's threads crashed in exit()
 // while the game's threads still submitted work.
 void plat_terminate(void) { _exit(0); }
+bool plat_launch_detached(const char *exe, const char *args) { (void)exe, (void)args; return false; }  // (SMRPG: Windows only)
 
 // (SMRPG: Windows only) runtime/platform.h
 bool plat_spawn_self(void) { return false; }

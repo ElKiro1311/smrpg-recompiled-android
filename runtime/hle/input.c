@@ -497,7 +497,9 @@ void input_handle_event(const SDL_Event *e) {
 
 // Scripted input for testing: LARECOMP_INPUT="frame:BUTTON:frames,..." (BUTTON = A,B,X,Y,L,R,ZL,ZR,PLUS,
 // MINUS,LEFT,UP,RIGHT,DOWN, or STICK_UP/DOWN/LEFT/RIGHT, RSTICK_UP/DOWN/LEFT/RIGHT, STICK_<degrees>: full tilt at
-// that angle, 0 = right, 90 = up).
+// that angle, 0 = right, 90 = up). Any length (it was cut at 16 KB). LARECOMP_INPUT_REPEAT=<from>,<period>: from
+// frame <from> on, the script's frames <from> .. <from>+<period>-1 play again and again (hours-long loops in a short
+// string: issue #17's test).
 static _Atomic uint64_t script_buttons;
 static _Atomic int32_t script_lx, script_ly, script_rx, script_ry;
 
@@ -696,13 +698,24 @@ void input_frame(uint64_t frame) {
                                         "MINUS", "LEFT", "UP", "RIGHT", "DOWN"};
     uint64_t b = 0;
     int32_t lx = 0, ly = 0, rx = 0, ry = 0;
-    static char buf[16384];  // (long scripted sessions: the perf walk is ~4 KB)
-    snprintf(buf, sizeof buf, "%s", spec);
+    static char *buf;
+    static size_t cap;
+    size_t need = strlen(spec) + 1;
+    if (need > cap) { free(buf); buf = malloc(need); cap = buf ? need : 0; if (!buf) return; }
+    memcpy(buf, spec, need);
+    static long rep_from = -2, rep_period;
+    if (rep_from == -2) {
+        const char *r = getenv("LARECOMP_INPUT_REPEAT");
+        if (!r || sscanf(r, "%ld,%ld", &rep_from, &rep_period) != 2 || rep_from < 0 || rep_period <= 0) rep_from = -1;
+        else LOG("[input] script frames %ld..%ld repeated from there on\n", rep_from, rep_from + rep_period - 1);
+    }
+    uint64_t sf = frame;  // (the script's frame; the test hooks below keep the real one)
+    if (rep_from >= 0 && frame >= (uint64_t)rep_from) sf = (uint64_t)rep_from + (frame - (uint64_t)rep_from) % (uint64_t)rep_period;
     for (char *tok = strtok(buf, ","); tok; tok = strtok(NULL, ",")) {
         unsigned long start = 0, len = 10;
         char name[32] = "";
         if (sscanf(tok, "%lu:%31[A-Z_0-9]:%lu", &start, name, &len) < 2) continue;
-        if (frame < start || frame >= start + len) continue;
+        if (sf < start || sf >= start + len) continue;
         if (!strcmp(name, "STICK_UP")) ly = 32767;
         else if (!strcmp(name, "STICK_DOWN")) ly = -32767;
         else if (!strcmp(name, "STICK_LEFT")) lx = -32767;
@@ -749,9 +762,17 @@ static void fill_state(Cpu *c) {
     if (nlog < 6 && (sampling % 600) == 1) { nlog++; LOG("[input] GetNpadState id %#x lr %llx\n", id, c->x[30]); }
     if (id != 0) return;  // docked: only player 1 (FullKey); Handheld stays disconnected
     extern void warp_game_tick(Cpu *c);
-    warp_game_tick(c);  // game main thread, once per frame: apply a queued warp
-    { extern void give_item_tick(Cpu *c, uint64_t frame); extern uint64_t renderer_present_count(void);
-      give_item_tick(c, renderer_present_count());
+    extern bool g_game_las;  // (runtime/game_addresses.h: false in SMRPG)
+    extern uint64_t renderer_present_count(void);
+    { extern void give_item_tick(Cpu *c, uint64_t frame);
+      give_item_tick(c, renderer_present_count());  // (its Link's Awakening parts check g_game_las themselves)
+      extern void qol_tick(void);
+      qol_tick();
+    }
+    // (SMRPG: the rest is Link's Awakening's - warps, chambers, digs, pots, shells, the run timer, companions - and
+    // reads its addresses, which in SMRPG hold something else of this game's: none of it runs)
+    if (g_game_las) {
+      warp_game_tick(c);  // game main thread, once per frame: apply a queued warp
       extern void chamber_game_tick(Cpu *c, uint64_t frame);
       chamber_game_tick(c, renderer_present_count());
       extern void digs_game_tick(Cpu *c, uint64_t frame);
@@ -760,15 +781,15 @@ static void fill_state(Cpu *c) {
       pot_bush_game_tick(c, renderer_present_count());
       extern void shell_spots_tick(Cpu *c, uint64_t frame);
       shell_spots_tick(c, renderer_present_count());
-      extern void qol_tick(void);
-      qol_tick();
       extern void run_timer_tick(void);
       run_timer_tick();  // (run timer / LiveSplit: runtime/hle/run_timer.c)
       extern void pets_game_tick(Cpu *c);
       pets_game_tick(c); }
     extern uint64_t g_watch_lo, g_watch_hi;
     if (id == 0 && !g_pad_obj) g_pad_obj = c->x[1] - 8;
-    if (id == 0 && !g_watch_lo && getenv("LARECOMP_WATCH_PAD")) {
+    static int watch_pad = -1;  // (read once: this runs every frame, and getenv scans the environment under a lock)
+    if (watch_pad < 0) watch_pad = getenv("LARECOMP_WATCH_PAD") != NULL;
+    if (id == 0 && !g_watch_lo && watch_pad) {
         unsigned lo = 0x98 + 0x10, hi = 0x98 + 0x48;  // offsets from the controller manager
         sscanf(getenv("LARECOMP_WATCH_PAD"), "%x,%x", &lo, &hi);
         g_watch_lo = c->x[1] - 8 - 0x98 + lo;
@@ -832,7 +853,8 @@ static void fill_state(Cpu *c) {
     if (ry > 16000) b |= 1ull << 21;
     if (rx > 16000) b |= 1ull << 22;
     if (ry < -16000) b |= 1ull << 23;
-    {   // the pause menu's companion slot (runtime/hle/pets.c) takes the d-pad / sticks / A while the cursor is on it
+    if (g_game_las) {  // (Link's Awakening's pause menu; SMRPG: none of it)
+        // the pause menu's companion slot (runtime/hle/pets.c) takes the d-pad / sticks / A while the cursor is on it
         extern uint64_t pets_menu_input(uint64_t b, int32_t st[4]);
         int32_t st[4] = {lx, ly, rx, ry};
         b = pets_menu_input(b, st);
@@ -848,7 +870,7 @@ static void fill_state(Cpu *c) {
     last_b = b;
     *(int32_t *)(s + 16) = lx;
     *(int32_t *)(s + 20) = ly;
-    { extern void input_note_rstick(int32_t ry); input_note_rstick(ry); }
+    if (g_game_las) { extern void input_note_rstick(int32_t ry); input_note_rstick(ry); }  // (LA's map tracker)
     *(int32_t *)(s + 24) = rx;
     *(int32_t *)(s + 28) = ry;
     *(uint32_t *)(s + 32) = 1;  // IsConnected

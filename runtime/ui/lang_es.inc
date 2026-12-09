@@ -484,13 +484,14 @@
  "En segundo plano"},
 {"Shader compilation",
  "Compilación de shaders"},
-{"When something new appears, its shader is prepared (the first time; after that it stays saved). Balanced: waits at "
- "most 10 ms per frame, so almost nothing shows up late and there are no long hitches. In the background: no "
- "waiting, new things may be missing for an instant. Wait: nothing is ever missing, at the cost of a hitch or two "
- "when entering a new area.",
- "Cuando aparece algo nuevo, su shader se prepara (la primera vez; luego queda guardado). Equilibrada: espera como "
- "mucho 10 ms por imagen, así casi nada aparece tarde y no hay tirones largos. En segundo plano: sin esperas, lo "
- "nuevo puede faltar un instante. Esperar: nunca falta nada, a costa de algún tirón al entrar en una zona nueva."},
+{"When something new appears, its shader is prepared (the first time; after that it stays saved). Wait: nothing is "
+ "ever missing, at the cost of a short pause the first time you enter an area (longer on a slower PC). Balanced: "
+ "waits at most 10 ms per frame, so there are no long pauses, but on a slower PC new things may show up black or "
+ "late for a moment. In the background: no waiting, new things may be missing for an instant.",
+ "Cuando aparece algo nuevo, su shader se prepara (la primera vez; luego queda guardado). Esperar: nunca falta "
+ "nada, a costa de una pausa breve la primera vez que entras en una zona (más larga en un PC más lento). "
+ "Equilibrada: espera como mucho 10 ms por imagen, así no hay pausas largas, pero en un PC más lento lo nuevo "
+ "puede salir negro o tarde un momento. En segundo plano: sin esperas, lo nuevo puede faltar un instante."},
 {"Maximum",
  "Máximo"},
 {"Uses a more detailed version of each texture at a distance (a finer mipmap level). Sharper, at the cost of some "
@@ -527,8 +528,8 @@
  "cual, solo más luminoso."},
 {"The game's volume. 100% is its own; above that, louder.",
  "El volumen del juego. 100 % es el suyo; por encima, más alto."},
-{"Puts the volume back to its default (100%).",
- "Pone el volumen como viene (100 %)."},
+{"Puts the volume and the audio output back to their defaults (100%, Automatic).",
+ "Devuelve el volumen y la salida de audio a sus valores por defecto (100 %, Automática)."},
 {"Closes " APP_NAME ". Anything not saved is lost (the game autosaves when you change areas).",
  "Cierra " APP_NAME ". Lo que no se haya guardado se pierde (el juego se autoguarda al cambiar de zona)."},
 {"Version",
@@ -913,3 +914,102 @@
 {"input:Right stick Down", "Stick derecho abajo"},
 {"input:Right stick Left", "Stick derecho izquierda"},
 {"input:Right stick Right", "Stick derecho derecha"},
+{"Audio output",
+ "Salida de audio"},
+{"How the sound goes to your speakers or headphones. The game's sound is 5.1. Automatic: 5.1 to "
+ "5.1 or 7.1 speakers, stereo to everything else. Mono, Stereo, 5.1 and 7.1: always that, mixed "
+ "by the port; choose the one your speakers or headphones are set to in Windows or your desktop's "
+ "sound settings (a choice with more channels than they have plays quieter). Applies at once.",
+ "Cómo llega el sonido a tus altavoces o auriculares. El sonido del juego es 5.1. Automática: 5.1 "
+ "a altavoces 5.1 o 7.1 y estéreo a todo lo demás. Mono, Estéreo, 5.1 y 7.1: siempre eso, mezclado "
+ "por el port; elige el que tengan tus altavoces o auriculares en la configuración de sonido de "
+ "Windows o de tu escritorio (uno con más canales de los que tienen suena más bajo). Se aplica al "
+ "momento."},
+{"Mono",
+ "Mono"},
+{"Stereo",
+ "Estéreo"},
+{"Cheats",
+ "Trucos"},
+{"Battle rewards",
+ "Recompensas de combate"},
+{"In battle",
+ "En combate"},
+{"Field",
+ "En el mapa"},
+{"Battle EXP",
+ "EXP de combate"},
+{"Multiplies the EXP each party member gets from the battles you win.",
+ "Multiplica la EXP que recibe cada miembro del grupo en los combates que ganas."},
+{"Battle coins",
+ "Monedas de combate"},
+{"Multiplies the coins you get from the battles you win. The purse still holds 9999 at most.",
+ "Multiplica las monedas que recibes en los combates que ganas. El monedero sigue guardando 9999 como máximo."},
+{"Battle Frog Coins",
+ "Monedas rana de combate"},
+{"Multiplies the Frog Coins you get from the battles you win. Only some enemies give Frog Coins, so a battle that "
+ "gives none still gives none.",
+ "Multiplica las monedas rana que recibes en los combates que ganas. Solo algunos enemigos dan monedas rana, así que "
+ "un combate que no da ninguna sigue sin dar ninguna."},
+{"Timing indicator always shown",
+ "Indicador de tiempo siempre visible"},
+{"Shows the button prompt of the action commands in every battle, not only until you have mastered them.",
+ "Muestra el botón de los comandos de acción en todos los combates, no solo hasta que los dominas."},
+{"Action commands always perfect",
+ "Comandos de acción siempre perfectos"},
+{"Timed hits, blocks and specials happen by themselves, always perfect.",
+ "Los golpes a tiempo, las defensas y los especiales ocurren solos, siempre perfectos."},
+{"Perfect hits only hit the target",
+ "Los golpes perfectos solo dan al objetivo"},
+{"Turns off the rule of this version that a perfect normal attack also damages the other enemies.",
+ "Quita la regla de esta versión de que un ataque normal perfecto también daña a los demás enemigos."},
+{"Field speed x1.5",
+ "Velocidad al caminar x1,5"},
+{"Mario moves one and a half times as fast in towns and dungeons (normal walking only).",
+ "Mario se mueve una vez y media más rápido en los pueblos y las mazmorras (solo al caminar con normalidad)."},
+{"No battles from touching enemies",
+ "Sin combates al tocar enemigos"},
+{"Touching an ordinary enemy on the field no longer starts a battle. Story and boss battles still start.",
+ "Tocar a un enemigo normal en el mapa ya no inicia un combate. Los combates de la historia y de jefes siguen "
+ "empezando."},
+{"Signal Ring always on",
+ "Anillo de señales siempre activo"},
+{"The Signal Ring's effect is always on, on the maps that have hidden chests, without wearing the ring. It starts the "
+ "next time a map loads.",
+ "El efecto del Anillo de señales está siempre activo en los mapas con cofres ocultos, sin llevar puesto el anillo. "
+ "Empieza la próxima vez que se carga un mapa."},
+{"An elite enemy in every battle",
+ "Un enemigo de élite en cada combate"},
+{"One enemy in every ordinary battle is an elite (orange name): stronger, with double EXP and coins and a Frog Coin.",
+ "Un enemigo de cada combate normal es de élite (nombre naranja): más fuerte, con el doble de EXP y de monedas y una "
+ "moneda rana."},
+{"Always Lucky",
+ "Siempre Suerte"},
+{"After every ordinary battle you win, play the Lucky egg game (it can double the EXP or the coins). The Lucky flower "
+ "animation during the battle is not shown.",
+ "Después de cada combate normal que ganas, se juega al juego de los huevos de la suerte (puede doblar la EXP o las "
+ "monedas). No se muestra la animación de la flor de suerte durante el combate."},
+{"Thought Peek panel",
+ "Panel de lectura de pensamientos"},
+{"In battle, shows the HP, weaknesses and resistances of the enemies you have Thought Peeked (the game remembers them "
+ "per enemy type).",
+ "En combate, muestra los PS, las debilidades y las resistencias de los enemigos cuyos pensamientos ya has leído (el "
+ "juego los recuerda por tipo de enemigo)."},
+{"HP %d/%d",
+ "PS %d/%d"},
+{"Enemy %d",
+ "Enemigo %d"},
+{"Weak:",
+ "Débil:"},
+{"Resists:",
+ "Resiste:"},
+{"Immune:",
+ "Inmune:"},
+{"Jump",
+ "Salto"},
+{"Fire",
+ "Fuego"},
+{"Thunder",
+ "Rayo"},
+{"Ice",
+ "Hielo"},

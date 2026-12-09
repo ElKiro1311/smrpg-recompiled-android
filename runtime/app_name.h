@@ -8,5 +8,5 @@
 #if defined(__ANDROID__) && defined(ANDROID_APP_VERSION)
 #define APP_VERSION ANDROID_APP_VERSION
 #else
-#define APP_VERSION "0.57.0-beta"  // (the Windows build of this repository, for tests: the Windows port it is synced with)
+#define APP_VERSION "0.64.0-beta"  // (the Windows build of this repository, for tests: the Windows port it is synced with)
 #endif

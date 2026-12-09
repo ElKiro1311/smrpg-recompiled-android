@@ -310,6 +310,7 @@ typedef struct { VkImage img; VmaAllocation mem; VkImageView view; VkBuffer buf;
 static Dead *dead;
 static int ndead, cap_dead;
 static void views_forget(TexBackend *b);
+static void views_forget_evicted(void);
 
 void vk_collect_dead(void) {
     uint64_t done = vk_completed_seq();
@@ -651,8 +652,19 @@ static bool screen_follow(NvnTexture *t) {
     return true;
 }
 
+static void upload_texture(NvnTexture *t, TexBackend *b);
+static uint64_t g_tex_evictions, g_tex_evicted_bytes, g_tex_reloads;  // (vk_textures_evict)
 static TexBackend *tex_backend(NvnTexture *t) {
     TexBackend *b = t->backend;
+    if (b && b->evicted) {  // (vk_textures_evict) its image was given back: made again and filled again whole here,
+        // so that any use finds its contents (a copy into a part of it as much as a draw)
+        b->evicted = false;
+        b->uploaded = false;
+        create_image(t, b);
+        upload_texture(t, b);
+        g_tex_reloads++;
+        return b;
+    }
     bool resized = screen_follow(t);
     if (b) {
         if (resized || (b->scalable && (b->ax != g_al_x || b->ay != g_al_y))) {  // output resolution changed: reallocate
@@ -696,6 +708,86 @@ void vk_vram_by_kind(uint64_t out[3]) {
         vmaGetAllocationInfo(g_vk.vma, b->mem, &ai);
         out[b->replaced ? 1 : b->scalable ? 0 : 2] += ai.size;
     }
+}
+
+// (SMRPG) Video memory under pressure (issue #18). The game keeps the textures of every place it has shown alive (it
+// finalizes few: going back and forth between two towns adds nothing, each new one adds its own): after seven towns
+// its own copies take ~560 MB and ours ~3 GB, as ASTC is decoded to RGBA8 on desktop GPUs (6.8 times the size), so a
+// 4 GB card passes its budget after a few places (an AMD one then slowed to 6-12 fps in a test). When this
+// process's use of the device-local heaps (vk_vram_pressure: VMA's free block space counts as free) passes 85 percent
+// of the driver's budget, the images of game-filled textures that no draw or copy used in the last 1800 frames (30 s
+// at 60 fps) are given back, the longest unused first (the places left longest ago), until it is under 70 percent;
+// one used again is made and filled again at that use (tex_backend), as the first time - from the game's memory, as
+// the console's GPU reads it. Not render targets or anything the GPU wrote (gpu_owned: no copy of their contents
+// elsewhere), not HD replacements, video, dynamic, on-screen or scaled textures. Every 30 frames, at the end of a
+// frame (render thread; the images go once the GPU is done with them). LARECOMP_VK_EVICT=0: off. Tests:
+// LARECOMP_VK_EVICT_HIGH / _LOW (percent), _IDLE (frames), LARECOMP_VK_VRAM_BUDGET_MB=<n> (that budget instead of
+// the driver's, to try it on a large card).
+typedef struct { TexBackend *b; uint64_t used, size; } EvictCand;
+static int evict_cmp(const void *a, const void *b) {
+    uint64_t x = ((const EvictCand *)a)->used, y = ((const EvictCand *)b)->used;
+    return x < y ? -1 : x > y;
+}
+void vk_textures_evict(void) {
+    static int on = -1, high = 85, low = 70;
+    static uint64_t idle = 1800, budget_mb, next;
+    if (on < 0) {
+        const char *e = getenv("LARECOMP_VK_EVICT");
+        on = !e || !*e || atoi(e) != 0;
+        if ((e = getenv("LARECOMP_VK_EVICT_HIGH")) && atoi(e) > 0 && atoi(e) <= 100) high = atoi(e);
+        if ((e = getenv("LARECOMP_VK_EVICT_LOW")) && atoi(e) > 0 && atoi(e) <= 100) low = atoi(e);
+        if (low > high) low = high;
+        if ((e = getenv("LARECOMP_VK_EVICT_IDLE")) && atoi(e) > 0) idle = (uint64_t)atoi(e);
+        if ((e = getenv("LARECOMP_VK_VRAM_BUDGET_MB")) && atoi(e) > 0) budget_mb = (uint64_t)atoi(e);
+        LOG("[vk] texture eviction %s: past %d%% of the video memory budget%s, the textures unused for %llu frames, down "
+            "to %d%%\n", on ? "on" : "off (LARECOMP_VK_EVICT=0)", high, budget_mb ? " (LARECOMP_VK_VRAM_BUDGET_MB)" : "",
+            (unsigned long long)idle, low);
+    }
+    if (!on || !g_vk.vma) return;
+    uint64_t frame = vk_frame_counter();
+    if (frame < next) return;
+    next = frame + 30;
+    uint64_t used, budget;
+    if (!vk_vram_pressure(&used, &budget)) return;
+    if (budget_mb) budget = budget_mb << 20;
+    if (used <= budget / 100 * (uint64_t)high) return;
+    uint64_t target = budget / 100 * (uint64_t)low;
+    EvictCand *c = malloc((size_t)(g_nlive ? g_nlive : 1) * sizeof *c);
+    if (!c) return;
+    int n = 0;
+    for (int i = 0; i < g_nlive; i++) {
+        NvnTexture *t = g_live[i];
+        TexBackend *b = t ? (TexBackend *)t->backend : NULL;
+        if (!b || !b->image || !b->mem || b->evicted || !b->uploaded || b->gpu_owned || b->scalable || b->presented ||
+            b->replaced || b->dynamic || b->pending_rgba || t->widened || t->screen || !t->addr || t->target == 10)
+            continue;
+        if (b->used_frame + idle > frame) continue;
+        VmaAllocationInfo ai;
+        vmaGetAllocationInfo(g_vk.vma, b->mem, &ai);
+        c[n++] = (EvictCand){b, b->used_frame, ai.size};
+    }
+    qsort(c, (size_t)n, sizeof *c, evict_cmp);
+    uint64_t freed = 0;
+    int k = 0;
+    for (; k < n && used > target + freed; k++) c[k].b->evicted = true, freed += c[k].size;
+    if (k) {
+        views_forget_evicted();  // (their views first, in one pass over the view table, then the images)
+        for (int i = 0; i < k; i++) {
+            TexBackend *b = c[i].b;
+            defer((Dead){.img = b->image, .mem = b->mem});
+            b->image = VK_NULL_HANDLE;
+            b->mem = VK_NULL_HANDLE;
+            b->uploaded = false;
+        }
+        g_tex_evictions += (uint64_t)k, g_tex_evicted_bytes += freed;
+        static int nlog;
+        if (nlog++ < 20 || nlog % 100 == 0)
+            LOG("[vk] texture eviction: %d textures given back, %llu MB (use %llu MB of a %llu MB budget; %d could go). So "
+                "far %llu given back (%llu MB), %llu made again\n", k, (unsigned long long)(freed >> 20),
+                (unsigned long long)(used >> 20), (unsigned long long)(budget >> 20), n, (unsigned long long)g_tex_evictions,
+                (unsigned long long)(g_tex_evicted_bytes >> 20), (unsigned long long)g_tex_reloads);
+    }
+    free(c);
 }
 
 // Reboot (device.c backend_reset; GPU idle): every game texture and its views go.
@@ -942,6 +1034,7 @@ static void upload_texture(NvnTexture *t, TexBackend *b) {
 
 TexBackend *vk_tex(NvnTexture *t, bool for_render) {
     TexBackend *b = tex_backend(t);
+    b->used_frame = vk_frame_counter();  // (SMRPG: vk_textures_evict gives back the ones unused the longest)
     if (b->pending_rgba) upload_pending(b);
     if (for_render || t->widened) b->gpu_owned = true;  // (SMRPG: widened, objects.c: its memory is smaller)
     else if (!b->gpu_owned) {
@@ -1039,6 +1132,14 @@ static void views_forget(TexBackend *b) {
     vk_view_gen++;
     for (int i = 0; i < VIEW_TAB; i++)
         if (view_tab[i].b == b) { defer((Dead){.view = view_tab[i].view}); view_tab[i].b = NULL; view_tab[i].view = VK_NULL_HANDLE; }
+}
+// (SMRPG) views_forget for every texture vk_textures_evict is giving back (evicted, its image still there), at once
+static void views_forget_evicted(void) {
+    vk_view_gen++;
+    for (int i = 0; i < VIEW_TAB; i++) {
+        const TexBackend *b = view_tab[i].b;
+        if (b && b->evicted && b->image) { defer((Dead){.view = view_tab[i].view}); view_tab[i].b = NULL; view_tab[i].view = VK_NULL_HANDLE; }
+    }
 }
 
 VkImageView vk_image_view(TexBackend *b, VkImageViewType type, VkFormat fmt, uint32_t lv0, uint32_t nlv, uint32_t ly0,
@@ -1202,13 +1303,13 @@ VkImageView vk_view(NvnTexture *t, const NvnTextureView *v, bool has_view, bool 
     return vk_dummy_view(want_textype);
 }
 
-// 1x1 black textures for unbound slots, per type
-VkImageView vk_dummy_view(int textype) {
-    static TexBackend dummies[10];
-    static VkImageView views[10];
+// 1x1 black textures for unbound slots, per type (and magenta ones: LARECOMP_DEAD_SLOT_MAGENTA, exec.c)
+static VkImageView dummy_view(int textype, bool magenta) {
+    static TexBackend dummies[2][10];
+    static VkImageView views[2][10];
     if (textype < 0 || textype >= 10) textype = TEXTYPE_2D;
-    if (views[textype]) return views[textype];
-    TexBackend *b = &dummies[textype];
+    if (views[magenta][textype]) return views[magenta][textype];
+    TexBackend *b = &dummies[magenta][textype];
     VkImageViewType vt = view_type_for(textype);
     bool cube = vt == VK_IMAGE_VIEW_TYPE_CUBE || vt == VK_IMAGE_VIEW_TYPE_CUBE_ARRAY;
     VkImageCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .flags = cube ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0,
@@ -1221,15 +1322,17 @@ VkImageView vk_dummy_view(int textype) {
     VK_CHECK(vmaCreateImage(g_vk.vma, &ci, &ai, &b->image, &b->mem, NULL));
     VkCommandBuffer cb = vk_upload_cmd();
     vk_image_init_layout(cb, b->image, VK_IMAGE_ASPECT_COLOR_BIT);
-    VkClearColorValue zero = {{0, 0, 0, 0}};
+    VkClearColorValue zero = {{0, 0, 0, 0}}, pink = {{1, 0, 1, 1}};
     VkImageSubresourceRange all = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, cube ? 6 : 1};
-    rec_CmdClearColorImage(cb, b->image, VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &all);
+    rec_CmdClearColorImage(cb, b->image, VK_IMAGE_LAYOUT_GENERAL, magenta ? &pink : &zero, 1, &all);
     b->format = VK_FORMAT_R8G8B8A8_UNORM;
     b->levels = 1;
     b->layers = cube ? 6 : 1;
-    views[textype] = vk_image_view(b, vt, b->format, 0, 1, 0, cube ? 6 : 1, IDENTITY, VK_IMAGE_ASPECT_COLOR_BIT);
-    return views[textype];
+    views[magenta][textype] = vk_image_view(b, vt, b->format, 0, 1, 0, cube ? 6 : 1, IDENTITY, VK_IMAGE_ASPECT_COLOR_BIT);
+    return views[magenta][textype];
 }
+VkImageView vk_dummy_view(int textype) { return dummy_view(textype, false); }
+VkImageView vk_magenta_view(int textype) { return dummy_view(textype, true); }
 
 // Depth compare (sampler*Shadow) needs a view whose format has SAMPLED_IMAGE_DEPTH_COMPARISON: the RGBA8 dummy above
 // has not (VUID-vkCmdDrawIndexed-None-06479). Shadow slots with nothing usable bound get a 1x1 depth image instead,

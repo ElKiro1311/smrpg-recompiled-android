@@ -17,8 +17,10 @@ static uint64_t g_pc;      // a crash's host pc (0: a FATAL)
 int rt_romfs_files = -1;   // the game's own RomFS files (runtime/services/fs.c; -1: not read yet)
 uint64_t rt_romfs_bytes;   // their sizes summed (issue #391: one damaged file, every file there)
 int rt_romfs_missing;      // the game's files not found by name and size (#391: a renamed file keeps count and bytes)
-// (SMRPG: the RomFS of Super Mario RPG 1.0.0 has 1934 files, counted by the installer; the 3836 were Link's
-// Awakening's, and with them any crash was explained as "game files are missing")
+int rt_mods_on;            // (SMRPG) mods laid over the game's files (services/fs.c; their files aren't counted above)
+// (SMRPG: the RomFS of Super Mario RPG 1.0.0 and 1.0.1 alike has 1934 files, counted by the installer, without the
+// extractor's _filelist.json; launcher.mm counts the same. The 3836 were Link's Awakening's, and with them any crash
+// was explained as "game files are missing")
 enum { ROMFS_FILES = 1934 };
 
 void rt_fatal_msg(const char *fmt, ...) {
@@ -63,6 +65,16 @@ static bool in_gpu_driver(uint64_t pc) {
     return false;
 }
 
+// (SMRPG) With mods on, a crash that isn't explained otherwise may come from one of them: the player tries without them
+// before reporting it.
+static void mods_first(char *what, size_t n) {
+    snprintf(what, n, "%d mod%s on: start the game without %s (put _ before a mod's folder name in the mods folder) to "
+             "see whether %s this. If it also happens without mods, please report it as a GitHub issue and attach the "
+             "log file below. Your progress up to your last save or autosave is safe.", rt_mods_on,
+             rt_mods_on == 1 ? " is" : "s are", rt_mods_on == 1 ? "it" : "them",
+             rt_mods_on == 1 ? "it causes" : "one of them causes");
+}
+
 void rt_crash_explain(char *out, size_t n, const char *log_path) {
     static const char *const report = "Please report it as a GitHub issue and attach the log file below. "
                                       "Your progress up to your last save or autosave is safe.";
@@ -74,9 +86,15 @@ void rt_crash_explain(char *out, size_t n, const char *log_path) {
                  "start screen (Game Files).", rt_romfs_files, (int)ROMFS_FILES);
     } else if (has("doesn't fit its language")) {
         snprintf(head, sizeof head, "Your game files' text has been changed");
-        snprintf(what, sizeof what, "The game's text for this language comes from another language (a translation "
-                 "patch), and the game stopped at a question it can't show that way. Set up unmodified game files on "
-                 "the start screen (Game Files). To play in another language, pick it in Settings (Language).");
+        if (rt_mods_on)  // (SMRPG: a translation mod in the mods folder)
+            snprintf(what, sizeof what, "The game's text for this language comes from another language (a translation "
+                     "patch or mod), and the game stopped at a question it can't show that way. Turn your mods off (put "
+                     "_ before a mod's folder name in the mods folder). To play in another language, pick it in "
+                     "Settings (Language).");
+        else
+            snprintf(what, sizeof what, "The game's text for this language comes from another language (a translation "
+                     "patch), and the game stopped at a question it can't show that way. Set up unmodified game files on "
+                     "the start screen (Game Files). To play in another language, pick it in Settings (Language).");
     } else if (has("built for another version")) {
         snprintf(head, sizeof head, "The game code was built for other game files or another version of " APP_NAME "");
 #ifdef __ANDROID__
@@ -91,11 +109,11 @@ void rt_crash_explain(char *out, size_t n, const char *log_path) {
     } else if (has("unsupported version of the game")) {
         snprintf(head, sizeof head, "Wrong version of the game");
 #ifdef __ANDROID__
-        snprintf(what, sizeof what, "" APP_NAME " needs version 1.0.0 of the game, without updates. Copy that "
+        snprintf(what, sizeof what, "" APP_NAME " needs version 1.0.0 or 1.0.1 of the game. Copy that "
                  "version's exefs and romfs, and the lasgame.so built from them, to the app's folder again.");
 #else
-        snprintf(what, sizeof what, "" APP_NAME " needs version 1.0.0 of the game, without updates. Run the setup "
-                 "again with those game files.");
+        snprintf(what, sizeof what, "" APP_NAME " needs version 1.0.0 or 1.0.1 of the game. Run the setup again with "
+                 "one of those.");
 #endif
     } else if (has("no font for the game's text")) {
         snprintf(head, sizeof head, "No font for the game's text");
@@ -111,7 +129,8 @@ void rt_crash_explain(char *out, size_t n, const char *log_path) {
     } else if (has("get_terminate") || has("uncaught C++ exception")) {  // (the game threw: recompiled code can't
                                                                          // unwind; runtime/hle/warp.c rt_cxa_throw)
         snprintf(head, sizeof head, "The game ran into an error it couldn't recover from");
-        snprintf(what, sizeof what, "This is a bug in " APP_NAME ", not a problem with your game files or PC. %s", report);
+        if (rt_mods_on) mods_first(what, sizeof what);
+        else snprintf(what, sizeof what, "This is a bug in " APP_NAME ", not a problem with your game files or PC. %s", report);
     } else if (in_gpu_driver(g_pc)) {
         snprintf(head, sizeof head, "Your graphics driver crashed");
         snprintf(what, sizeof what, "Update your graphics driver (NVIDIA, AMD or Intel) and try again. If it keeps "
@@ -125,10 +144,12 @@ void rt_crash_explain(char *out, size_t n, const char *log_path) {
         snprintf(what, sizeof what, "Close other programs and try again.");
     } else if (g_pc && rt_host_fn_name(g_pc, NULL)) {
         snprintf(head, sizeof head, "The game crashed");
-        snprintf(what, sizeof what, "This is a bug in " APP_NAME ", not a problem with your game files or PC. %s", report);
+        if (rt_mods_on) mods_first(what, sizeof what);
+        else snprintf(what, sizeof what, "This is a bug in " APP_NAME ", not a problem with your game files or PC. %s", report);
     } else {
         snprintf(head, sizeof head, "" APP_NAME " stopped because of an error");
-        snprintf(what, sizeof what, "%s", report);
+        if (rt_mods_on) mods_first(what, sizeof what);
+        else snprintf(what, sizeof what, "%s", report);
     }
     fprintf(stderr, "[crash] %s\n", head);
     if (log_path && *log_path) snprintf(out, n, "%s\n\n%s\n\nLog file:\n%s", head, what, log_path);
