@@ -7,9 +7,14 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Typeface;
+import android.os.Build;
+import android.util.Log;
+import android.view.DisplayCutout;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.RoundedCorner;
 import android.view.View;
+import android.view.WindowInsets;
 
 import org.libsdl.app.SDLActivity;
 
@@ -77,6 +82,13 @@ public final class TouchControlsView extends View {
     // Where the controls are: the player's layout, or the factory one (setConfig).
     private final float[] cx = new float[C_COUNT], cy = new float[C_COUNT], sz = new float[C_COUNT];
 
+    // The part of the screen the pad keeps its controls in. The window is the whole display (MainActivity:
+    // FLAG_LAYOUT_NO_LIMITS), camera cutout and rounded corners included, so the controls are mapped onto what is left
+    // once those are taken away: the cutout's safe insets and the largest of the display's rounded corners
+    // (updateSafe). Without either it is the whole view, and the fractions are the screen's.
+    private final RectF safe = new RectF();
+    private float lastLeft, lastTop, lastW, lastH;  // (for the log, only when the area changes)
+
     // A finger's control, for as long as it is down: -1 once it has been given to SDL.
     private final Map<Integer, Integer> owner = new HashMap<Integer, Integer>();
     private final int[] pressed = new int[C_COUNT];
@@ -121,6 +133,7 @@ public final class TouchControlsView extends View {
         if (on == shown) return;
         shown = on;
         if (!on) releaseAll();  // (nothing of the pad's stays held while it is away)
+        else updateSafe();      // (a view that is GONE is laid out again when it comes back)
         setVisibility(on ? VISIBLE : GONE);
         if (on) invalidate();
         publish();
@@ -210,9 +223,65 @@ public final class TouchControlsView extends View {
 
     // ---- drawing
 
-    private float px(int i) { return cx[i] * getWidth(); }
-    private float py(int i) { return cy[i] * getHeight(); }
-    private float size(int i) { return sz[i] * getHeight() * scale / 100f; }
+    private float px(int i) { return safe.left + cx[i] * safe.width(); }
+    private float py(int i) { return safe.top + cy[i] * safe.height(); }
+    private float size(int i) { return sz[i] * safe.height() * scale / 100f; }
+
+    // What a cutout (the camera's) and the rounded corners take away, from the window's insets: the display's largest
+    // rounded corner pushes the pad's area in on every side - the simplest rule that keeps a control out of all four,
+    // wherever the player's layout has put it - and the cutout adds its own on the side it is. Without either, the pad's
+    // area is the whole view.
+    private void updateSafe() {
+        int l = 0, t = 0, r = 0, b = 0;
+        WindowInsets in = getRootWindowInsets();
+        if (in != null) {
+            int corner = 0;
+            if (Build.VERSION.SDK_INT >= 31) {
+                int[] which = {RoundedCorner.POSITION_TOP_LEFT, RoundedCorner.POSITION_TOP_RIGHT,
+                        RoundedCorner.POSITION_BOTTOM_LEFT, RoundedCorner.POSITION_BOTTOM_RIGHT};
+                for (int w : which) {
+                    RoundedCorner c = in.getRoundedCorner(w);
+                    if (c != null && c.getRadius() > corner) corner = c.getRadius();
+                }
+            }
+            if (Build.VERSION.SDK_INT >= 28) {
+                DisplayCutout cut = in.getDisplayCutout();
+                if (cut != null) {
+                    l = cut.getSafeInsetLeft();
+                    t = cut.getSafeInsetTop();
+                    r = cut.getSafeInsetRight();
+                    b = cut.getSafeInsetBottom();
+                }
+            }
+            l = Math.max(l, corner);
+            t = Math.max(t, corner);
+            r = Math.max(r, corner);
+            b = Math.max(b, corner);
+        }
+        float w = Math.max(1f, getWidth()), h = Math.max(1f, getHeight());
+        safe.set(l, t, Math.max(l + 1f, w - r), Math.max(t + 1f, h - b));
+        if (safe.left != lastLeft || safe.top != lastTop || safe.width() != lastW || safe.height() != lastH) {
+            lastLeft = safe.left;
+            lastTop = safe.top;
+            lastW = safe.width();
+            lastH = safe.height();
+            Log.i("SMRPG-touch", "[touch] pad area " + (int) safe.left + "," + (int) safe.top + " " + (int) safe.width()
+                    + "x" + (int) safe.height() + " (view " + (int) w + "x" + (int) h + ")");
+        }
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int ow, int oh) {
+        super.onSizeChanged(w, h, ow, oh);
+        updateSafe();
+    }
+
+    @Override
+    public WindowInsets onApplyWindowInsets(WindowInsets in) {
+        updateSafe();  // (a cutout turned on, the phone turned round: the insets change with them)
+        invalidate();
+        return super.onApplyWindowInsets(in);
+    }
 
     // The player's opacity (20..100 %) as an alpha: 60 % is the 153 the pad first drew with.
     private int alpha() { return (int) (2.55f * opacity); }
@@ -437,8 +506,8 @@ public final class TouchControlsView extends View {
             }
             sz[editControl] = Math.max(0.02f, Math.min(0.30f, pinchSize0 * (d / pinch0)));
         } else if (!pinching) {  // (one: it follows the finger)
-            cx[editControl] = Math.max(0.02f, Math.min(0.98f, (ev.getX(0) - grabX) / getWidth()));
-            cy[editControl] = Math.max(0.02f, Math.min(0.98f, (ev.getY(0) - grabY) / getHeight()));
+            cx[editControl] = Math.max(0.02f, Math.min(0.98f, (ev.getX(0) - grabX - safe.left) / safe.width()));
+            cy[editControl] = Math.max(0.02f, Math.min(0.98f, (ev.getY(0) - grabY - safe.top) / safe.height()));
         }
         invalidate();
     }
