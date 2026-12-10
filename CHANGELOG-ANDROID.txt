@@ -6,7 +6,7 @@ this version (tools/android/apk.sh: versionName; versionCode = x*10000 + y*100 +
 Base: the Windows port 0.48.0-beta (https://github.com/ElKiro1311/smrpg-recompiled; CHANGELOG.txt has its history up to
 there).
 
-0.14.0-alpha (2026-12-09) — A pad on the screen, for playing without a controller
+0.14.0-alpha (2026-12-10) — A pad on the screen, for playing without a controller
   1. A semi-transparent pad over the game does a controller's work on the screen: the left stick and a d-pad on the
      left, A B X Y on the right with the console's letters, L and ZL, R and ZR, + and - at the top, and a small settings
      button in a corner that opens the settings menu, as Back does. It takes several fingers at once, each one to its
