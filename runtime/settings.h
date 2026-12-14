@@ -68,6 +68,10 @@ typedef struct {
     int fps_limit;       // (SMRPG) frames per second: the pace of the vsync Unity waits for (60 = the console)
     bool match_refresh;  // (SMRPG Android) the screen refresh rate, matching the game's pace (60 Hz at 60 fps:
                          // smoother); otherwise, the system's (120 Hz on the Thor: less latency). vulkan/vk_pacing.c
+    bool vsync;          // (SMRPG) V-sync (Vulkan present FIFO): frames locked to the display's refresh rate
+                         // (present_mode, vulkan/device.c); off = today's MAILBOX. macOS's Metal layer is always
+                         // display-synchronised (nvn/metal.m), so there is no row for it on macOS;
+                         // nor on Android, whose compositor always is (device.c).
     int tex_detail;      // (SMRPG) texture detail: 0 normal, 1 high (LOD bias -0.5), 2 maximum (-1)
     int shader_wait;     // (SMRPG) 0 draws with new shaders are skipped, 1 they wait (the default from 0.63.0), 2 they
                          // wait up to 10 ms per frame (the default before); larecomp.ini shader_compile
@@ -93,6 +97,8 @@ typedef struct {
     bool movie_audio;
     bool show_fps;
     bool battles_above_60;  // (SMRPG) battles above 60 (experimental: hle/battle_rate.c), at battle_fps_limit
+    // World map above 60 FPS (experimental: real-time walk/camera; minigame hold released only there)
+    bool world_map_above_60;
     int battle_fps_limit;   // (SMRPG) with battles_above_60: the vsync in battle, 120, 180 or 240 (a multiple of 60)
     bool dpad_move;      // the d-pad (and arrow keys) move Link like the stick
     bool rumble;         // controller vibration from the game (runtime/hle/input.c)
@@ -143,6 +149,7 @@ typedef struct {
     bool cheat_elite;         // one enemy in every ordinary battle is an elite (the game's own "enhanced" enemy)
     bool cheat_lucky;         // the Lucky egg game after every ordinary battle won
     bool cheat_peek_panel;    // in battle, a panel with the HP and weaknesses of the enemies already Thought Peeked
+    bool cheat_yoshi_race;    // the Yoshi race on Yo'ster Isle: every beat of your Yoshi counts as a perfect press
     // difficulty (runtime/ui/difficulty.mm)
     float diff_damage;   // damage taken multiplier (1 = normal)
     float walk_speed;    // Link's walking speed multiplier (1 = normal; Gameplay tab, runtime/hle/qol.c)

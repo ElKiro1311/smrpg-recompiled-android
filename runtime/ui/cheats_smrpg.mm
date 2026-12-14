@@ -25,7 +25,8 @@ extern "C" void cheats_smrpg_draw(float scale) {
     opt_begin("##cheats_smrpg", scale);
     opt_section("Battle rewards");
     multiplier_row("Battle EXP", &g_settings.cheat_battle_exp,
-                   "Multiplies the EXP each party member gets from the battles you win.");
+                   "Multiplies the EXP each party member gets from the battles you win and from enemies beaten "
+                   "with a Star. A reward of 0 stays 0.");
     multiplier_row("Battle coins", &g_settings.cheat_battle_coins,
                    "Multiplies the coins you get from the battles you win. The purse still holds 9999 at most.");
     multiplier_row("Battle Frog Coins", &g_settings.cheat_battle_frog,
@@ -61,6 +62,12 @@ extern "C" void cheats_smrpg_draw(float scale) {
     opt_toggle("Signal Ring always on", &g_settings.cheat_signal_ring, false,
                "The Signal Ring's effect is always on, on the maps that have hidden chests, without wearing the ring. "
                "It starts the next time a map loads.");
+
+    opt_section("Minigames");
+    opt_toggle("Easy Yoshi race", &g_settings.cheat_yoshi_race, false,
+               "In the Yoshi race on Yo'ster Isle, every beat of your Yoshi counts as a perfectly timed press, so it "
+               "runs at the top speed without your having to press to the beat. Boshi and the other racers are "
+               "unchanged.");
     opt_end();
 }
 

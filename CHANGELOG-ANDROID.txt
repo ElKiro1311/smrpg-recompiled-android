@@ -6,6 +6,34 @@ this version (tools/android/apk.sh: versionName; versionCode = x*10000 + y*100 +
 Base: the Windows port 0.48.0-beta (https://github.com/ElKiro1311/smrpg-recompiled; CHANGELOG.txt has its history up to
 there).
 
+0.15.0-alpha (2026-12-14) — The Windows port's fixes up to its 0.66.0-beta: the world map above 60 FPS, Super Jump, an easy Yoshi race
+  1. Settings > Video > "World map above 60 FPS" (Windows 0.65.0, its issue #20; experimental, off by default): the world
+     map runs at the FPS limit instead of 60. Mario's walk, the camera, the red marker and the Tadpole Pond animation
+     count by real time, so they take as long as at 60 and move smoothly in between.
+  2. Cheats: "Action commands always perfect" now also chains Super Jump (Windows 0.65.0, its issue #22): every landing
+     counts as pressed inside its window, so Mario keeps jumping until the enemy is beaten. It works for every timed
+     press, not only Super Jump.
+  3. Cheats > Minigames > "Easy Yoshi race" (Windows 0.66.0, its issue #21; off by default): in the Yoshi race on Yo'ster
+     Isle your Yoshi dashes from beat to beat without a press, as with perfect timing. Boshi is left alone.
+  4. Cheats: the "Battle EXP" multiplier also counts the EXP of enemies beaten with a Star (Windows 0.65.0).
+  5. What stays out: the V-sync option (Windows 0.65.0). Android always shows frames in step with the screen, and
+     Settings > Video > "Screen refresh rate" already picks its rate, so there is no V-sync row here, and a settings file
+     from Windows with vsync = 1 changes nothing. The Windows setup's search for the game's folder (0.64.1) is not for
+     Android either: the app has its own setup screens.
+  6. Addresses: one of the world map's patches tells its sites apart by their address, and on Android the game is loaded
+     0x6000000000 lower, so it now looks them up by the usual address (tools/patches.py). The test code that came with
+     the merge reaches the game's addresses through GADDR() like the rest (tools/game_overrides.c). Checked with the
+     generator on the PC, making the arm64 code as the phone does, for 1.0.0 and 1.0.1: in both, the 8 timed counters (4
+     of them with the iterator 0x18 lower, as on Windows), the 3 smooth fractions, the 4 timing logs, the 3 hooks of the
+     Yoshi race and those of Super Jump and the Star EXP.
+  The game's code changes, so the first start after updating builds it again on the device.
+  Tested on the AYN Thor (Adreno 740, Android 13) with the test app (org.smrpgrecomp.android.test), updated from
+  0.14.0-alpha: the update built the game's code again on the device in 154 s (10 pieces compiled, the other 1233
+  reused, no pause for heat), and the game started with no errors (version 1.0.0; the swapchain in mailbox, as before,
+  with no V-sync on Android). The run was stopped after its first frames, so the new options have not been tried on
+  the Thor yet: the world map, Super Jump and the Yoshi race were checked in the Windows port (its 0.65.0 and 0.66.0)
+  with the same code, and the generator check above shows their patches in the arm64 code.
+
 0.14.0-alpha (2026-12-10) — A pad on the screen, for playing without a controller
   1. A semi-transparent pad over the game does a controller's work on the screen: the left stick and a d-pad on the
      left, A B X Y on the right with the console's letters, L and ZL, R and ZR, + and - at the top, and a small settings

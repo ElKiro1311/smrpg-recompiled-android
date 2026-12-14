@@ -1234,6 +1234,12 @@ static void tab_display_smrpg(void) {
             g_settings.match_refresh = mi == 0;
     }
 #endif
+#if !defined(__APPLE__) && !defined(__ANDROID__)  // (SMRPG: macOS's Metal layer and Android's compositor are
+    // always display-synchronised: no row there)
+    opt_toggle("V-sync", &g_settings.vsync, false,
+               with_impact(IM_NONE, "Locks frames to your display's refresh rate. Turn it on if you see judder "
+                                     "or tearing; with it on, the FPS limit can't go above the refresh rate."));
+#endif
     // (SMRPG) battles at the FPS limit: their logic stays at 60 steps a second and what it moves is drawn between steps;
     // the menus, the events' checks and what follows another object go by step too (hle/battle_rate.c, the gates)
     opt_toggle("Battles above 60 FPS", &g_settings.battles_above_60, false, with_impact(IM_NONE,
@@ -1251,6 +1257,12 @@ static void tab_display_smrpg(void) {
                        "show (120 for a 120 Hz screen)."), false))
             g_settings.battle_fps_limit = blv[bi];
     }
+    // (SMRPG) world map at the FPS limit: the coroutines keep counting in 60 Hz units but advance by elapsed time,
+    // so Mario and the camera move smoothly while arrival times stay the same (hle/minigame_rate.c, game_overrides.c)
+    opt_toggle("World map above 60 FPS", &g_settings.world_map_above_60, false, with_impact(IM_NONE,
+               "Experimental: the world map also runs above 60 FPS (at the FPS limit above), drawn smoothly between "
+               "the console's 60 steps a second. Walking, the camera and the red animation keep the same speed in "
+               "real time. If anything on the world map looks too fast or too slow, turn it off."));
     {
         static const char *wide[] = {"On (fill the screen)", "Off (16:9 with bars)"};
         char d[700];

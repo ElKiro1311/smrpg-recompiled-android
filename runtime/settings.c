@@ -5,9 +5,18 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include <math.h>  // (SMRPG: lroundf in settings_fps_limit)
 
 #include "hle.h"
 #include "input_bind.h"
+
+// (SMRPG) the display's refresh rate, for settings_fps_limit below: defined in nvn/vulkan/device.c (Vulkan); on
+// macOS (Metal) there is no Vulkan, and vi.c's pace never needs the cap there either (the Metal layer itself is
+// always display-synchronised), so 0 there.
+#ifndef __APPLE__
+extern float vk_display_hz(void);
+extern float vk_display_hz_cached(void);
+#endif
 
 #define SETTINGS_FILE settings_file()
 
@@ -38,6 +47,7 @@ Settings g_settings = {
     .menu_confirm = MENU_CONFIRM_CONTROLLER,
     .show_fps = false,
     .battles_above_60 = false,
+    .world_map_above_60 = false,
     .battle_fps_limit = 120,
     .inv_keys = true,
     .tracker = true,
@@ -65,6 +75,7 @@ Settings g_settings = {
                       // with 4096 the shadows' edges half as wide, 2.0 -> 1.0 pixels; 8192 no sharper; 0.11.0-alpha)
     .fps_limit = 60,
     .match_refresh = true,  // (SMRPG Android: at 60 fps, the screen at 60 Hz; vulkan/vk_pacing.c)
+    .vsync = false,  // (SMRPG: MAILBOX by default; see settings.h)
     .shader_wait = 1,  // (SMRPG: "Wait" from 0.63.0, issue #18: with Balanced a slower PC drew new scenery black or
                        // not at all while its shaders were being prepared)
     .tex_pack = true,
@@ -167,9 +178,29 @@ int settings_shader_wait(void) { return g_settings.shader_wait; }
 int settings_tex_pack(void) { return g_settings.tex_pack; }  // (SMRPG: vulkan/texpack.c)
 int settings_fsr_version(void) { return g_settings.fsr_version; }  // (SMRPG: vulkan/vk_fsr.cpp)
 int settings_tex_dump(void) { return g_settings.tex_dump; }
-int settings_fps_limit(void) { return g_settings.fps_limit; }  // (SMRPG: the vsync thread, hle/vi.c)
+int settings_fps_limit(void) {
+    // (SMRPG) with V-sync on the present engine caps the game at the display's refresh rate, so a limit above it can
+    // never be reached; the game's own vsync pacing (hle/vi.c) is clamped to it instead, so the two clocks don't
+    // fight (they'd drift a frame apart, and a slow compositor would still throttle the game through the fence waits).
+#ifndef __ANDROID__  // (SMRPG Android: no V-sync, see vulkan/device.c present_mode)
+    if (g_settings.vsync) {
+#ifndef __APPLE__
+        float hz = vk_display_hz_cached();
+#else
+        float hz = 0;
+#endif
+        if (hz > 1) {
+            int cap = (int)lroundf(hz);
+            return g_settings.fps_limit < cap ? g_settings.fps_limit : cap;
+        }
+    }
+#endif
+    return g_settings.fps_limit;
+}  // (SMRPG: the vsync thread, hle/vi.c)
+bool settings_vsync(void) { return g_settings.vsync; }  // (SMRPG: vulkan/device.c present_mode)
 int settings_battles_above_60(void) { return g_settings.battles_above_60; }  // (SMRPG: hle/battle_rate.c)
 int settings_battle_fps_limit(void) { return g_settings.battle_fps_limit; }  // (SMRPG: hle/battle_rate.c)
+int settings_world_map_above_60(void) { return g_settings.world_map_above_60; }  // (SMRPG: hle/minigame_rate.c)
 
 int g_default_upscaler = UPSCALE_SHARP;
 int g_default_res_mode = RES_MATCH;
@@ -235,14 +266,14 @@ void settings_reset_video(void) {
     s->aspect = d->aspect, s->fullscreen = d->fullscreen, s->window_mode = d->window_mode, s->out_w = d->out_w;
     s->out_h = d->out_h, s->res_auto = true, s->res_mode = g_default_res_mode, s->upscaler_auto = true;
     s->upscaler = g_default_upscaler, s->antialias = d->antialias, s->supersample = d->supersample;
-    s->sharpness = d->sharpness, s->aniso = d->aniso, s->fps_limit = d->fps_limit, s->tex_detail = d->tex_detail;
+    s->sharpness = d->sharpness, s->aniso = d->aniso, s->fps_limit = d->fps_limit, s->vsync = d->vsync, s->tex_detail = d->tex_detail;
     s->match_refresh = d->match_refresh;
     s->shadows = d->shadows;
     s->shader_wait = d->shader_wait, s->fsr_mode = d->fsr_mode, s->fsr_version = d->fsr_version;
     s->framegen = d->framegen, s->fg_version = d->fg_version, s->tex_pack = d->tex_pack, s->tex_dump = d->tex_dump;
     s->lsfg = d->lsfg, s->lsfg_flow = d->lsfg_flow, s->lsfg_perf = d->lsfg_perf;
     s->hdr = d->hdr, s->hdr_paper = d->hdr_paper, s->hdr_peak = d->hdr_peak, s->hdr_boost = d->hdr_boost;
-    s->show_fps = d->show_fps, s->battles_above_60 = d->battles_above_60, s->battle_fps_limit = d->battle_fps_limit;
+    s->show_fps = d->show_fps, s->battles_above_60 = d->battles_above_60, s->world_map_above_60 = d->world_map_above_60, s->battle_fps_limit = d->battle_fps_limit;
     s->true_black = d->true_black, s->movie_fit = d->movie_fit;
 }
 void settings_reset_audio(void) {
@@ -292,6 +323,7 @@ static void settings_load_file(void) {
         else if (!strcmp(key, "movie_audio")) g_settings.movie_audio = atoi(val) != 0;
         else if (!strcmp(key, "show_fps")) g_settings.show_fps = atoi(val) != 0;
         else if (!strcmp(key, "battles_above_60")) g_settings.battles_above_60 = atoi(val) != 0;
+        else if (!strcmp(key, "world_map_above_60")) g_settings.world_map_above_60 = atoi(val) != 0;
         else if (!strcmp(key, "battle_fps_limit")) {  // (SMRPG) a multiple of 60: every logic step, the same frames
             int n = atoi(val);
             g_settings.battle_fps_limit = n >= 240 ? 240 : n >= 180 ? 180 : 120;
@@ -322,6 +354,7 @@ static void settings_load_file(void) {
             g_settings.fps_limit = n < 30 ? 30 : n > 240 ? 240 : n;
         }
         else if (!strcmp(key, "match_refresh")) g_settings.match_refresh = atoi(val) != 0;
+        else if (!strcmp(key, "vsync")) g_settings.vsync = atoi(val) != 0;
         else if (!strcmp(key, "tex_detail")) { int n = atoi(val); g_settings.tex_detail = n < 0 ? 0 : n > 2 ? 2 : n; }
         else if (!strcmp(key, "shader_compile")) {  // (SMRPG, 0.63.0)
             for (int i = 0; i < 3; i++) if (!strcmp(val, k_shader_compile_keys[i])) g_settings.shader_wait = i;
@@ -423,6 +456,7 @@ static void settings_load_file(void) {
         else if (!strcmp(key, "cheat_signal_ring")) g_settings.cheat_signal_ring = atoi(val) != 0;
         else if (!strcmp(key, "cheat_elite")) g_settings.cheat_elite = atoi(val) != 0;
         else if (!strcmp(key, "cheat_lucky")) g_settings.cheat_lucky = atoi(val) != 0;
+        else if (!strcmp(key, "cheat_yoshi_race")) g_settings.cheat_yoshi_race = atoi(val) != 0;
         else if (!strcmp(key, "cheat_peek_panel")) g_settings.cheat_peek_panel = atoi(val) != 0;
         else if (!strcmp(key, "diff_damage")) g_settings.diff_damage = (float)atof(val);
         else if (!strcmp(key, "walk_speed")) g_settings.walk_speed = (float)atof(val);
@@ -484,6 +518,7 @@ void settings_save(void) {
     fprintf(f, "movie_audio = %d\n", g_settings.movie_audio);
     fprintf(f, "show_fps = %d\n", g_settings.show_fps);
     fprintf(f, "battles_above_60 = %d\n", g_settings.battles_above_60);
+    fprintf(f, "world_map_above_60 = %d\n", g_settings.world_map_above_60);
     fprintf(f, "battle_fps_limit = %d\n", g_settings.battle_fps_limit);
     fprintf(f, "upscaler = %s\n", g_settings.upscaler_auto ? "auto" : g_settings.upscaler == UPSCALE_METALFX ? "metalfx" :
                                    g_settings.upscaler == UPSCALE_FSR1 ? "fsr1" : g_settings.upscaler == UPSCALE_GSR1 ? "gsr1" : "bilinear");
@@ -496,6 +531,7 @@ void settings_save(void) {
     fprintf(f, "shadows = %d\n", g_settings.shadows);
     fprintf(f, "fps_limit = %d\n", g_settings.fps_limit);
     fprintf(f, "match_refresh = %d\n", g_settings.match_refresh ? 1 : 0);
+    fprintf(f, "vsync = %d\n", g_settings.vsync);
     fprintf(f, "tex_detail = %d\n", g_settings.tex_detail);
     fprintf(f, "shader_compile = %s\n",
             k_shader_compile_keys[g_settings.shader_wait >= 0 && g_settings.shader_wait <= 2 ? g_settings.shader_wait : 1]);
@@ -562,8 +598,8 @@ void settings_save(void) {
             g_settings.cheat_action_perfect, g_settings.cheat_one_target);
     fprintf(f, "cheat_field_speed = %d\ncheat_no_touch = %d\ncheat_signal_ring = %d\n", g_settings.cheat_field_speed,
             g_settings.cheat_no_touch, g_settings.cheat_signal_ring);
-    fprintf(f, "cheat_elite = %d\ncheat_lucky = %d\ncheat_peek_panel = %d\n", g_settings.cheat_elite, g_settings.cheat_lucky,
-            g_settings.cheat_peek_panel);
+    fprintf(f, "cheat_elite = %d\ncheat_lucky = %d\ncheat_peek_panel = %d\ncheat_yoshi_race = %d\n", g_settings.cheat_elite, g_settings.cheat_lucky,
+            g_settings.cheat_peek_panel, g_settings.cheat_yoshi_race);
     fprintf(f, "diff_damage = %.2f\ndiff_ohko = %d\ndiff_hero = %d\n", g_settings.diff_damage, g_settings.diff_ohko,
             g_settings.diff_hero);
     fprintf(f, "walk_speed = %.2f\n", g_settings.walk_speed);

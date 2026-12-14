@@ -9,10 +9,13 @@
 // Battle rewards: BattleMenuManager.startResultMenu(exp, coin, item, chance, frog_coin, ...) is the one place a won
 // battle's rewards pass through (what the result screen shows and what execResult then grants); only ResultFlow (a
 // win) and EscapeFlow (zeros) call it. The products are capped so that the game's own 32-bit adds (EXP, the purse
-// before its 9999, the Frog Coins before their 999) can't wrap around.
+// before its 9999, the Frog Coins before their 999) can't wrap around. Star EXP goes the other way:
+// GlobalWork.add_exp_to_all_player_in_star(value) adds to _star_exp (+0x118) per enemy beaten with an invincibility
+// Star, and end_field_star() grants the total when the Star ends (never scale that one too: it would double-count).
 // Action commands: BattleActionCommand.is_force_sweetspot_by_hitori_renkei is the game's own "forced perfect" switch
 // (every command type reads it; the game's own forced misses still win).
 // No touch battles: see rt_cheat_touch_blocked.
+// Yoshi race: see rt_cheat_yoshi_note / rt_cheat_yoshi_act.
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -22,6 +25,7 @@
 #include "../hle.h"
 #include "../peek.h"
 #include "../settings.h"
+#include "../cpu.h"
 
 extern uint64_t renderer_present_count(void);  // (runtime/nvn: the frame being presented)
 
@@ -40,14 +44,20 @@ static void scale_arg(Cpu *c, int reg, int mult, int64_t cap, const char *what) 
     if (n > cap) n = cap;
     if (n == v) return;
     c->x[reg] = (uint32_t)n;
-    LOG("[cheat] battle %s x%d: %d -> %d\n", what, mult, v, (int)n);
+    LOG("[cheat] %s x%d: %d -> %d\n", what, mult, v, (int)n);
 }
 
 int rt_cheat_battle_rewards(Cpu *c) {
-    scale_arg(c, 1, g_settings.cheat_battle_exp, 99999, "EXP");
-    scale_arg(c, 2, g_settings.cheat_battle_coins, 99999, "coins");
-    scale_arg(c, 5, g_settings.cheat_battle_frog, 9999, "Frog Coins");
+    scale_arg(c, 1, g_settings.cheat_battle_exp, 99999, "battle EXP");
+    scale_arg(c, 2, g_settings.cheat_battle_coins, 99999, "battle coins");
+    scale_arg(c, 5, g_settings.cheat_battle_frog, 9999, "battle Frog Coins");
     return 0;  // (the game's own code goes on with the new arguments)
+}
+
+// GlobalWork.add_exp_to_all_player_in_star(value): the same Battle EXP multiplier on Star EXP (x1 here, the argument).
+int rt_cheat_star_exp(Cpu *c) {
+    scale_arg(c, 1, g_settings.cheat_battle_exp, 99999, "Star EXP");
+    return 0;  // (the game's own code adds the scaled value to _star_exp)
 }
 
 // BattleManager.can_disp_action_guide(): true while the setting is on
@@ -158,6 +168,27 @@ int rt_cheat_signal_ring(int level, int hidden_boxes) {
     if (!g_settings.cheat_signal_ring || hidden_boxes < 1 || level >= 2) return level;
     LOG("[cheat] Signal Ring: level %d -> 2 (%d hidden boxes)\n", level, hidden_boxes);
     return 2;
+}
+
+// CommandPush.is_button_down (0x7001ce8b40): the action command Super Jump
+// (and every other timed-press skill) really uses. Its fields: _start_frame
+// +0x10, _succeed_start_frame +0x14, _succeed_end_frame +0x18. On: count as
+// pressed exactly when the frame is in the succeed window, so the chain
+// continues with no button at all. Super Jump lands as successive PUSH
+// commands (set_up_push re-arms each jump), not CommandRepeatHits.
+int rt_cheat_push_button(Cpu *c) {
+    if (!g_settings.cheat_action_perfect) return 0;
+    uint64_t obj = c->x[0];
+    uint32_t frame = (uint32_t)c->x[1];
+    int start = (int)LD32(obj + 0x14);
+    int end = (int)LD32(obj + 0x18);
+    if ((int)frame >= start && (int)frame < end) {
+        static uint64_t last;
+        note(&last, "Super Jump: forced perfect press in succeed window");
+        c->x[0] = 1;
+        return 1;
+    }
+    return 0;
 }
 
 // BattleManager.enhanced_normal_monster: once per ordinary battle (encounter id 23..2000, the encounter can be escaped,
@@ -272,3 +303,33 @@ int rt_peek_get(PeekRow *out, int max) {
 }
 
 RT_ON_RESET(peek_reset) { rt_peek_clear(); }  // (a restart: no stale panel)
+
+// The Yoshi race on Yo'ster Isle: YoshiController.set_manual_move (the Manager's setup, given the player's Yoshi and
+// its field character) remembers which controller is yours. Your Yoshi runs one act at a time (WORK, JOG, RUN, DASH:
+// its animation is the move): manual_move, every frame, first judges your press against the beat (act_judge reserves
+// the act it earned in _reserved_act, +0x4c, or nothing: NUM, 10) and, once the current act's animation has ended,
+// takes the reserved act - or, with nothing reserved, stops until you press again. With the cheat on, at that choice
+// (rt_cheat_yoshi_next) the reserved act is a DASH at least, the act a perfectly timed press earns, so Yoshi dashes
+// from beat to beat without a press; set_act(act), which starts an act at once, is forced to DASH the same way. Only
+// the racing acts are raised: a Yoshi Cookie you eat (COOKIE, 5, then the faster COOKIE_DASH) and the win or loss at
+// the end go through, and Boshi's controller (the automatic move, never set up for the manual one) is untouched.
+// The setting is read at each choice, so turning it off mid-race hands the race back at once.
+static uint64_t yoshi_mine;
+
+void rt_cheat_yoshi_note(uint64_t who) {  // (set_manual_move's x0: the player's YoshiController)
+    yoshi_mine = who;
+    if (g_settings.cheat_yoshi_race) LOG("[cheat] Yoshi race: your Yoshi at %llx runs at its top speed\n", (unsigned long long)who);
+}
+
+void rt_cheat_yoshi_act(Cpu *c) {  // (set_act's entry: x0 = the controller, x1 = the act it was about to take)
+    if (!g_settings.cheat_yoshi_race || c->x[0] != yoshi_mine) return;
+    int act = (int)c->x[1];
+    if (act < 0 || act > 3) return;  // (WORK, JOG, RUN, DASH only; JUMP/COOKIE/WIN/LOSE keep the player's aim)
+    c->x[1] = 3;                     // (DASH: the top speed a perfect player gets)
+}
+
+void rt_cheat_yoshi_next(uint64_t who) {  // (manual_move, the next act's choice: x19 = the controller)
+    if (!g_settings.cheat_yoshi_race || !who || who != yoshi_mine || (LD8(who + 0x10) & 1)) return;  // (+0x10: _is_goal)
+    uint32_t act = LD32(who + 0x4c);  // (_reserved_act)
+    if (act <= 2 || act == 10) ST32(who + 0x4c, 3);  // (WORK/JOG/RUN or nothing reserved: DASH)
+}

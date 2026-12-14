@@ -337,6 +337,12 @@
  "Muestra las imágenes por segundo en la esquina superior derecha."},
 {"FPS limit",
  "Límite de FPS"},
+{"V-sync",
+ "V-sync"},
+{"Locks frames to your display's refresh rate. Turn it on if you see judder or tearing; with it on, the FPS limit "
+ "can't go above the refresh rate.",
+ "Sincroniza las imágenes con la tasa de refresco de tu pantalla. Actívalo si ves tirones o tearing; con ello "
+ "activado, el límite de FPS no puede superar la tasa de refresco."},
 {"Battles above 60 FPS",
  "Combates a más de 60 FPS"},
 {"Experimental: battles above 60 too (at the \"Battle FPS limit\" below), drawn smoothly between the console's 60 "
@@ -350,6 +356,14 @@
  "Cuántas imágenes por segundo dibuja el juego: 60 es lo de la consola. Más alto, más fluido (144 y 165 para pantallas "
  "de esas frecuencias). Los combates, los minijuegos y el mapa del mundo van a 60, como en la consola (los combates "
  "pueden ir más rápido con «Combates a más de 60 FPS»). La generación de fotogramas las multiplica en pantalla."},
+{"World map above 60 FPS",
+ "Mapa del mundo a más de 60 FPS"},
+{"Experimental: the world map also runs above 60 FPS (at the FPS limit above), drawn smoothly between "
+ "the console's 60 steps a second. Walking, the camera and the red animation keep the same speed in "
+ "real time. If anything on the world map looks too fast or too slow, turn it off.",
+ "Experimental: el mapa del mundo también va a más de 60 FPS (al límite de FPS de arriba), dibujado con suavidad "
+ "entre los 60 pasos por segundo de la consola. El caminar, la cámara y la animación roja siguen a la misma "
+ "velocidad en tiempo real. Si algo del mapa del mundo se ve demasiado rápido o lento, desactívalo."},
 {"Battle FPS limit",
  "Límite de FPS en combate"},
 {"The frames per second of battles with \"Battles above 60 FPS\": a multiple of 60, so that each of the console's 60 "
@@ -935,12 +949,24 @@
  "Recompensas de combate"},
 {"In battle",
  "En combate"},
+{"Minigames",
+ "Minijuegos"},
+{"Easy Yoshi race",
+ "Carrera de Yoshi fácil"},
+{"In the Yoshi race on Yo'ster Isle, every beat of your Yoshi counts as a perfectly timed press, so it "
+ "runs at the top speed without your having to press to the beat. Boshi and the other racers are "
+ "unchanged.",
+ "En la carrera de Yoshi de la isla de Yo, cada tiempo de tu Yoshi cuenta como una pulsación perfecta, así "
+ "que corre a la máxima velocidad sin que tengas que pulsar al ritmo. Boshi y los demás corredores no "
+ "cambian."},
 {"Field",
  "En el mapa"},
 {"Battle EXP",
  "EXP de combate"},
-{"Multiplies the EXP each party member gets from the battles you win.",
- "Multiplica la EXP que recibe cada miembro del grupo en los combates que ganas."},
+{"Multiplies the EXP each party member gets from the battles you win and from enemies beaten "
+ "with a Star. A reward of 0 stays 0.",
+ "Multiplica la EXP que recibe cada miembro del grupo en los combates que ganas y con los enemigos "
+ "vencidos con una Estrella. Una recompensa de 0 sigue siendo 0."},
 {"Battle coins",
  "Monedas de combate"},
 {"Multiplies the coins you get from the battles you win. The purse still holds 9999 at most.",
