@@ -710,6 +710,15 @@ def emit_asm_batch(batch):
         words.append(w)
     lines = []
     ins = ['"r"(c)']
+    # The flags pass through x16, which is also the 8th scratch register. When a guest register (or a constant) is in
+    # x16, the flags go in before the loads and come out after the stores. Until 0.15.0 they went in after the loads,
+    # over that register: in f_7000944e10 (a run of 8 registers and an fcsel) x20 became the flags and
+    # `ldr s16, [x16, #0x1c]!` read 0x2000001c, a crash in some battle and field effects; f_70010e84f4 lost x13 the
+    # same way. Runs that leave x16 free keep the old order, so their code and the objects built from it stay the same.
+    early = flags and 16 in set(gmap.values()) | {s for s, _ in consts}
+    if early:
+        lines.append(f'ldr x16, [%0, #{OFF_NZCV}]')
+        lines.append('msr nzcv, x16')
     for g, s in gmap.items():
         off = OFF_SP if g == 'sp' else OFF_X + 8 * g
         lines.append(f'ldr x{s}, [%0, #{off}]')
@@ -718,11 +727,11 @@ def emit_asm_batch(batch):
         lines.append(f'mov x{s}, %{len(ins) - 1}')
     for v in sorted(vregs):
         lines.append(f'ldr q{v}, [%0, #{OFF_V + 16 * v}]')
-    if flags:
+    if flags and not early:
         lines.append(f'ldr x16, [%0, #{OFF_NZCV}]')
         lines.append('msr nzcv, x16')
     lines += [f'.inst 0x{x:08x}' for x in words]
-    if flags:
+    if flags and not early:
         lines.append('mrs x16, nzcv')
         lines.append(f'str x16, [%0, #{OFF_NZCV}]')
     for v in sorted(vregs):
@@ -730,6 +739,9 @@ def emit_asm_batch(batch):
     for g, s in gmap.items():
         off = OFF_SP if g == 'sp' else OFF_X + 8 * g
         lines.append(f'str x{s}, [%0, #{off}]')
+    if early:
+        lines.append('mrs x16, nzcv')
+        lines.append(f'str x16, [%0, #{OFF_NZCV}]')
     clob = [f'"v{v}"' for v in sorted(vregs)]
     clob += [f'"x{s}"' for s in sorted(set(gmap.values()) | {s for s, _ in consts} | ({16} if flags else set()))]
     clob += ['"cc"', '"memory"']

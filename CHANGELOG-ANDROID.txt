@@ -6,6 +6,23 @@ this version (tools/android/apk.sh: versionName; versionCode = x*10000 + y*100 +
 Base: the Windows port 0.48.0-beta (https://github.com/ElKiro1311/smrpg-recompiled; CHANGELOG.txt has its history up to
 there).
 
+0.15.1-alpha (2026-12-15) — Fix for crashes in some battle and field effects (issue #2)
+  1. The game could close in some effects (issue #2: a Snifit's bullet, the triple move, the whirlpools in the Sea). The
+     cause was in the arm64 code the generator makes: a run of floating-point instructions that reads the flags passes
+     them through the register x16, and x16 is also the 8th register such a run borrows for the game's own registers.
+     When a run needed 8 or more, the flags were loaded into x16 over the game's register, so that register was lost:
+     in f_7000944e10 (engine code behind some effects) x20 became the flags, 0x20000000, and its next read went to
+     0x2000001c, the address in the report. Now such runs load the flags before the registers and save them after the
+     registers are stored (tools/lifter.py). Only 2 runs in the whole game are like that (f_7000944e10 and
+     f_70010e84f4); the other 43,403 runs that use the flags keep exactly the same code. The Windows port is not
+     affected: its x64 builds turn these instructions into C.
+  The game's code changes in 2 pieces, so the first start after updating builds those again on the device.
+  Tested on the AYN Thor (Adreno 740, Android 13) with the test app, in battle 239 (Booster Tower: Orb User and Snifit),
+  with a check made only for this test that printed x20 right after that run: with 0.15.0's order it held 0x20000000;
+  with the fix, the real pointer (0x150e00027c and the next ones). On the Thor that low address happens to fall inside
+  Android's own Java heap, so the bad read returned garbage instead of closing the game, which is why the Thor never
+  crashed there. The update built the game's code again in 146 s (3 pieces compiled, the other 1240 reused).
+
 0.15.0-alpha (2026-12-14) — The Windows port's fixes up to its 0.66.0-beta: the world map above 60 FPS, Super Jump, an easy Yoshi race
   1. Settings > Video > "World map above 60 FPS" (Windows 0.65.0, its issue #20; experimental, off by default): the world
      map runs at the FPS limit instead of 60. Mario's walk, the camera, the red marker and the Tadpole Pond animation
