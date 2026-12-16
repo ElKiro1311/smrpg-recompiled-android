@@ -2,6 +2,7 @@
 #pragma once
 #include "cosmetic_colour.h"
 #include <stdbool.h>
+#include <stdint.h>
 
 // unlocked: the game's screen takes the aspect of the player's (21:9, 32:9, 16:10: more of the scene on the sides or
 // above and below, never stretched); original: 16:9 with black bars
@@ -42,8 +43,9 @@ enum { TIMER_POS_LEFT = 0, TIMER_POS_RIGHT = 1 };  // the run timer's corner (bo
 enum { CHAOS_LETTERS_OFF = 0, CHAOS_LETTERS_EXPLORED = 1, CHAOS_LETTERS_MAP = 2 /* explored, all with the Map */ };
 // System language served to the game (runtime/services/am.c GetDesiredLanguage, services/hid_set.c GetLanguageCode):
 // the game picks its text language from it, as it would from the Switch's own system setting. LANG_AUTO follows the
-// host locale ($LC_ALL / $LC_MESSAGES / $LANG); the rest are the codes of the languages the game has text for.
-enum { LANG_AUTO = 0, N_LANGUAGES = 12 };
+// host locale ($LC_ALL / $LC_MESSAGES / $LANG); the rest are the codes of the languages the game has text for (and
+// ru, which it has none for: it shows US English).
+enum { LANG_AUTO = 0, N_LANGUAGES = 15 };
 extern const char *const g_language_codes[N_LANGUAGES];  // what the game is told: "ja", "en-US", "es", ...
 extern const char *const g_language_names[N_LANGUAGES];  // for the menu ("Auto", "Japanese", ..., "Spanish")
 
@@ -130,6 +132,7 @@ typedef struct {
     bool aspect_asked;   // the start screen's one-time "authentic 16:9 or unlocked?" question was answered
     bool menu_tip_seen;  // the start screen's one-time "how to open the menu" note was shown (first PLAY ever)
     bool onedrive_kept;  // the start screen's OneDrive warning (Windows) was answered with Keep here
+    bool modest_asked;   // (SMRPG) the one-time "settings for a modest PC?" question was answered (runtime/ui/menu.mm)
     // cheats (runtime/ui/cheats.mm), applied every frame while a save is loaded
     bool cheat_hearts;   // health kept full
     bool cheat_ammo;     // bombs / arrows / magic powder kept full (for the bags Link owns)
@@ -200,7 +203,20 @@ extern int g_default_res_mode;  // RES_*: likewise
 // An integrated GPU (as settings_resolve_defaults was told): the fixed 1x renders 1280x720 there, what the game itself
 // picked on such a GPU (runtime/nvn/output_scale.c)
 extern bool g_gpu_integrated;
+// (SMRPG) The GPU, as the renderer found it (vulkan/device.c; unknown on macOS): its name and its video memory, the
+// largest device-local heap in bytes (0: unknown). LARECOMP_VRAM_MB=<n> (test): that much instead.
+void settings_note_gpu(const char *name, uint64_t vram);
+extern char g_gpu_name[256];
+extern uint64_t g_gpu_vram;
+// (SMRPG) "Modest PC" (the Video tab, and the question asked once on a GPU with 4 GB of video memory or less or an
+// integrated one: runtime/ui/menu.mm): the Video settings that cost the GPU and video memory lowered at once, and what
+// is already lighter left as it is. res_light: the internal resolution is that light already (it depends on the window:
+// menu.mm's modest_res_light), and it stays. settings_is_modest: they are all at those values (or lighter) now.
+void settings_apply_modest(bool res_light);
+bool settings_is_modest(bool res_light);
 // The language code to serve the game ("es", "en-US", ...): the setting, or the host locale for LANG_AUTO
 const char *settings_language(void);
-// That code's name for the menu ("Spanish")
+// That code's name for the menu ("Spanish (Spain)")
 const char *settings_language_name(void);
+// Any code's name for the menu ("es-419" -> "Spanish (Latin America)")
+const char *settings_language_name_of(const char *code);

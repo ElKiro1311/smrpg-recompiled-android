@@ -257,6 +257,15 @@ static void pick_device(void) {
     if (g_vk.qfam == UINT32_MAX) FATAL("no graphics+present queue\n");
     LOG("[vk] using %s\n", g_vk.props.deviceName);
     settings_resolve_defaults(g_vk.props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU);
+    {   // (SMRPG) its video memory, the largest device-local heap (the menu's "Modest PC" question, runtime/ui/menu.mm)
+        VkPhysicalDeviceMemoryProperties mp;
+        vkGetPhysicalDeviceMemoryProperties(g_vk.phys, &mp);
+        uint64_t vram = 0;
+        for (uint32_t i = 0; i < mp.memoryHeapCount; i++)
+            if ((mp.memoryHeaps[i].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) && mp.memoryHeaps[i].size > vram)
+                vram = mp.memoryHeaps[i].size;
+        settings_note_gpu(g_vk.props.deviceName, vram);
+    }
     // On by default on integrated GPUs only: lean usage and the SMAA stencil measured faster on an Intel UHD 770 and
     // slightly slower on an RTX 3080 Ti; skipping the per-frame target clears saved 3.7 ms on the UHD 770 (2x) with
     // identical images. LARECOMP_VK_LEAN_USAGE / LARECOMP_VK_SMAA_STENCIL / LARECOMP_NO_FRAME_CLEAR =0 / =1 override.
@@ -530,6 +539,31 @@ static void create_device(void) {
         LOG("[vk] driver %s %s; graphics pipeline library: %s; vertex input dynamic state: %s; extended dynamic state 3: %s\n",
             drv.driverName, drv.driverInfo, gpl, vids_ext ? (have_vids.vertexInputDynamicState ? "yes" : "no") : "no extension",
             eds3);
+    }
+    {   // subgroups, float controls and the demote / terminate features (issue #23: black specks on AMD Polaris)
+        VkPhysicalDeviceVulkan13Properties p13 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_PROPERTIES};
+        VkPhysicalDeviceVulkan12Properties p12 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_PROPERTIES, .pNext = &p13};
+        VkPhysicalDeviceVulkan11Properties p11 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_PROPERTIES, .pNext = &p12};
+        VkPhysicalDeviceProperties2 pr = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, .pNext = &p11};
+        vkGetPhysicalDeviceProperties2(g_vk.phys, &pr);
+        VkPhysicalDeviceVulkan13Features l13 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES};
+        VkPhysicalDeviceVulkan12Features l12 = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, .pNext = &l13};
+        VkPhysicalDeviceFeatures2 lf = {.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &l12};
+        vkGetPhysicalDeviceFeatures2(g_vk.phys, &lf);
+        LOG("[vk] subgroup: size %u, stages %#x, operations %#x, quad operations in all stages %u; size range %u-%u, "
+            "required size stages %#x\n", p11.subgroupSize, (unsigned)p11.subgroupSupportedStages,
+            (unsigned)p11.subgroupSupportedOperations, (unsigned)p11.subgroupQuadOperationsInAllStages,
+            p13.minSubgroupSize, p13.maxSubgroupSize, (unsigned)p13.requiredSubgroupSizeStages);
+        LOG("[vk] float controls: denorm independence %d, rounding independence %d, signed zero / inf / nan preserve f32 %u, "
+            "denorm preserve f32 %u, denorm flush to zero f32 %u; shaderFloat16 %u\n",
+            (int)p12.denormBehaviorIndependence, (int)p12.roundingModeIndependence,
+            (unsigned)p12.shaderSignedZeroInfNanPreserveFloat32, (unsigned)p12.shaderDenormPreserveFloat32,
+            (unsigned)p12.shaderDenormFlushToZeroFloat32, (unsigned)l12.shaderFloat16);
+        LOG("[vk] shader demote to helper invocation %u, terminate invocation %u; driver id %d, driver version %#x, "
+            "conformance %u.%u.%u.%u\n", (unsigned)l13.shaderDemoteToHelperInvocation, (unsigned)l13.shaderTerminateInvocation,
+            (int)p12.driverID, (unsigned)g_vk.props.driverVersion, (unsigned)p12.conformanceVersion.major,
+            (unsigned)p12.conformanceVersion.minor, (unsigned)p12.conformanceVersion.subminor,
+            (unsigned)p12.conformanceVersion.patch);
     }
     {   // dynamic vertex input (exec.c): fewer pipelines; LARECOMP_VK_DYN_VERTEX=0 keeps the layout in each pipeline
         const char *e = getenv("LARECOMP_VK_DYN_VERTEX");

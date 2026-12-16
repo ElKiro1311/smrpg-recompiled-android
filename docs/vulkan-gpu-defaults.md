@@ -18,6 +18,7 @@ Vendor IDs: 0x13B5 Arm (Mali), 0x5143 Qualcomm (Adreno), 0x8086 Intel, 0x1002 AM
 | Branch stacks as variables instead of arrays | Intel | | #462 | `LARECOMP_VK_STACK_ARRAYS=1` gives arrays |
 | Placeholder colour attachment for depth-only passes | Intel | UHD 630 on Windows (a driver crash without it, #8, #46) | | `LARECOMP_VK_PLACEHOLDER_COLOR` |
 | Guest heap as driver memory | RADV, PanVK | PanVK (Mali-G610), RADV | #564, #483 | `LARECOMP_VK_HEAP_DMABUF` |
+| Quad operations for a SHFL inside a quad (the game's hand-made derivatives): helper invocations are only sure to take part in quad operations, and a GCN shuffle reads 0 from a lane it treats as inactive (black specks along edges) | AMD GCN: vendor 0x1002 with subgroups only 64 wide (Polaris, Vega) | Not on GCN (reported on an RX 580); an RX 9070 XT with it forced on gives the same picture | #23 | `LARECOMP_VK_QUAD_SHFL` |
 | Shader memory through copies (no heap import) | drivers without `VK_EXT_external_memory_host` | PanVK | #556 | none (automatic) |
 | (SMRPG Android) URP's CopyDepth as an image copy | Android, Adreno | AYN Thor, Adreno 740, Qualcomm driver 676 (the shader copy left unwritten 32x16 px blocks) | 0.3.0 | `LARECOMP_VK_COPYDEPTH_XFER` |
 | (SMRPG Android) Late depth tests (`gl_FragDepth`) for draws whose depth test runs against the frame's direction | Android, Adreno | AYN Thor, Qualcomm driver 676 (its LRZ rejected every fragment of the field shadows after that image copy) | 0.12.0 | `LARECOMP_VK_LATE_Z` |

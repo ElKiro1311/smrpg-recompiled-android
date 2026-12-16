@@ -100,15 +100,19 @@ Settings g_settings = {
     .touch_size = 100,
 };
 
-// The game's own text languages: its RomFS carries these per region (regionUS/USen|USes|USfr, regionEU/EUen|EUes|...,
-// regionJP/JPja, regionKR/KRkr, regionTW/TWch, regionCN/CNch), and the game picks one from the system language it
-// reads back (runtime/services/am.c), exactly as it does on the console. Codes as the Switch reports them, except for
-// the Chinese ones: the game only recognizes zh-Hans / zh-Hant and falls back to Japanese when told zh-CN / zh-TW.
-const char *const g_language_codes[N_LANGUAGES] = {"auto", "ja", "en-US", "es", "fr", "de", "it", "nl", "ru", "ko",
-                                                   "zh-Hans", "zh-Hant"};
-const char *const g_language_names[N_LANGUAGES] = {"Auto", "Japanese", "English", "Spanish", "French", "German",
-                                                   "Italian", "Dutch", "Russian", "Korean", "Chinese (Simplified)",
-                                                   "Chinese (Traditional)"};
+// The game's own text languages: (SMRPG) a set of tables each in Data/StreamingAssets/data_tbl/lang/ (message_<x>.tbl,
+// menu_text_<x>.tbl): jpn, eng_us (en-US), eng (en-GB), esp (es: Spain), esp_us (es-419: Latin America), fra (fr:
+// France), fra_us (fr-CA: Canada), deu, ita, nld, kor, chn (zh-Hans), twn (zh-Hant). The game picks one from the
+// system language it reads back (runtime/services/am.c), exactly as it does on the console; told one it has no text
+// for (ru), it shows US English. Codes as the Switch reports them, except for the Chinese ones: the game only
+// recognizes zh-Hans / zh-Hant and falls back to Japanese when told zh-CN / zh-TW. (A translation mod replaces one of
+// these sets: runtime/services/fs.c says which, when it isn't the one the game shows - issue #25.)
+const char *const g_language_codes[N_LANGUAGES] = {"auto", "ja", "en-US", "en-GB", "es", "es-419", "fr", "fr-CA",
+                                                   "de", "it", "nl", "ru", "ko", "zh-Hans", "zh-Hant"};
+const char *const g_language_names[N_LANGUAGES] = {"Auto", "Japanese", "English (US)", "English (UK)",
+                                                   "Spanish (Spain)", "Spanish (Latin America)", "French (France)",
+                                                   "French (Canada)", "German", "Italian", "Dutch", "Russian", "Korean",
+                                                   "Chinese (Simplified)", "Chinese (Traditional)"};
 
 // LANG_AUTO: the host's own language (LANG=es_ES.UTF-8 -> es), en-US when it is none of the game's. Linux only:
 // macOS / Windows apps get no locale variables from the system, so Auto is English there (pick one in settings).
@@ -164,12 +168,13 @@ const char *settings_language(void) {
     return i > LANG_AUTO && i < N_LANGUAGES ? g_language_codes[i] : host_language();
 }
 
-const char *settings_language_name(void) {
-    const char *c = settings_language();
+const char *settings_language_name_of(const char *c) {
     for (int i = 0; i < N_LANGUAGES; i++)
-        if (!strcmp(c, g_language_codes[i])) return g_language_names[i];
-    return "English";
+        if (c && !strcmp(c, g_language_codes[i])) return g_language_names[i];
+    return "English (US)";
 }
+
+const char *settings_language_name(void) { return settings_language_name_of(settings_language()); }
 
 int settings_aniso(void) { return g_settings.aniso; }  // (SMRPG: the renderer, textures.c vk_sampler)
 int settings_shadows(void) { return g_settings.shadows; }  // (SMRPG: tools/game_overrides.c shadow_tick)
@@ -227,6 +232,41 @@ void settings_resolve_defaults(bool integrated) {
         g_settings.upscaler == UPSCALE_GSR1 ? "gsr1" : "metalfx",
         g_settings.upscaler_auto ? "default" : "chosen", res_name(g_settings.res_mode), g_settings.res_auto ? "default" : "chosen",
         g_settings.antialias == AA_SMAA ? "smaa" : g_settings.antialias == AA_FSR ? "fsr" : g_settings.antialias == AA_GSR2 ? "gsr2" : "off");
+}
+
+char g_gpu_name[256];
+uint64_t g_gpu_vram;
+void settings_note_gpu(const char *name, uint64_t vram) {
+    const char *e = getenv("LARECOMP_VRAM_MB");
+    if (e && *e) vram = (uint64_t)strtoull(e, NULL, 10) << 20;
+    snprintf(g_gpu_name, sizeof g_gpu_name, "%s", name ? name : "");
+    g_gpu_vram = vram;
+    LOG("[settings] video memory: %llu MB%s\n", (unsigned long long)(vram >> 20), e && *e ? " (LARECOMP_VRAM_MB)" : "");
+}
+
+// (SMRPG) "Modest PC": 720p inside (the default upscaling to the window: AMD FSR 1, bilinear on an integrated GPU),
+// SMAA (it costs next to nothing and the upscaling needs its smooth edges), no supersampling or extra sharpness, 4x
+// anisotropic filtering, the game's own shadows and texture detail, no HD textures, no frame generation, 60 FPS at most
+// and no battles or world map above 60. Nothing gets heavier: a lower internal resolution or Dynamic (res_light),
+// bilinear upscaling, anti-aliasing off and the game's own or 2x filtering stay. The display mode, V-sync, widescreen,
+// HDR and shader compilation stay as they are.
+void settings_apply_modest(bool res_light) {
+    Settings *s = &g_settings;
+    if (!res_light) s->res_mode = RES_H720, s->res_auto = false;
+    if (s->upscaler != UPSCALE_BILINEAR) s->upscaler = g_default_upscaler, s->upscaler_auto = true;
+    if (s->antialias != AA_OFF) s->antialias = AA_SMAA;
+    if (s->aniso > 4) s->aniso = 4;
+    s->supersample = 1, s->sharpness = 0, s->shadows = 0, s->tex_detail = 0;
+    s->tex_pack = false, s->framegen = false, s->lsfg = 0;
+    if (s->fps_limit > 60) s->fps_limit = 60;
+    s->battles_above_60 = false, s->world_map_above_60 = false;
+}
+bool settings_is_modest(bool res_light) {
+    const Settings *s = &g_settings;
+    return res_light && (s->upscaler == g_default_upscaler || s->upscaler == UPSCALE_BILINEAR) &&
+           (s->antialias == AA_OFF || s->antialias == AA_SMAA) && s->supersample <= 1 && s->sharpness == 0 &&
+           s->aniso <= 4 && s->shadows == 0 && s->tex_detail == 0 && !s->tex_pack && !s->framegen && s->lsfg < 2 &&
+           s->fps_limit <= 60 && !s->battles_above_60 && !s->world_map_above_60;
 }
 
 // (SMRPG) The defaults (the initializer above, before reading larecomp.ini: the menu's "Reset") and the values of this
@@ -438,6 +478,7 @@ static void settings_load_file(void) {
         else if (!strcmp(key, "menu_tip_seen")) g_settings.menu_tip_seen = atoi(val) != 0, tip_key = true;
         else if (!strcmp(key, "aspect_asked")) g_settings.aspect_asked = atoi(val) != 0, aspect_key = true;
         else if (!strcmp(key, "onedrive_kept")) g_settings.onedrive_kept = atoi(val) != 0;
+        else if (!strcmp(key, "modest_asked")) g_settings.modest_asked = atoi(val) != 0;
         else if (!strcmp(key, "chaos_letters"))
             g_settings.chaos_letters = !strcmp(val, "off") ? CHAOS_LETTERS_OFF : !strcmp(val, "explored") ? CHAOS_LETTERS_EXPLORED : CHAOS_LETTERS_MAP;
         else if (!strcmp(key, "cheat_hearts")) g_settings.cheat_hearts = atoi(val) != 0;
@@ -586,6 +627,7 @@ void settings_save(void) {
     fprintf(f, "aspect_asked = %d\n", g_settings.aspect_asked);
     fprintf(f, "menu_tip_seen = %d\n", g_settings.menu_tip_seen);
     fprintf(f, "onedrive_kept = %d\n", g_settings.onedrive_kept);
+    fprintf(f, "modest_asked = %d\n", g_settings.modest_asked);
     static const char *const letters[] = {"off", "explored", "map"};
     fprintf(f, "chaos_letters = %s\n", letters[g_settings.chaos_letters]);
     fprintf(f, "cheat_hearts = %d\ncheat_ammo = %d\ncheat_rupees = %d\n", g_settings.cheat_hearts, g_settings.cheat_ammo,

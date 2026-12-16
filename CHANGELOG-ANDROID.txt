@@ -6,6 +6,47 @@ this version (tools/android/apk.sh: versionName; versionCode = x*10000 + y*100 +
 Base: the Windows port 0.48.0-beta (https://github.com/ElKiro1311/smrpg-recompiled; CHANGELOG.txt has its history up to
 there).
 
+0.16.0-alpha (2026-12-16) — The Windows port's fixes up to its 0.69.0-beta: all the game's languages, no soft lock above 60 FPS with the Chancellor
+  1. Settings > Video > Game language has every language the game has, as the console does (Windows 0.69.0, its issue
+     #25): English (US) and English (UK), Spanish (Spain) and Spanish (Latin America), French (France) and French
+     (Canada), and the rest as before. The game has text of its own for Latin American Spanish and Canadian French;
+     English (UK) has the same text as English (US) and writes dates day first. "English", "Spanish" and "French" are
+     now called English (US), Spanish (Spain) and French (France), with the same text as before; a saved setting keeps
+     its language, and Automatic picks the same one as before. A translation mod replaces the text of one language, and
+     the game only shows the language it is set to: when a mod's text is for another language than the one shown, its
+     "[mods]" line in lasrecomp.log says which one to pick. Mods go in Android/data/org.smrpgrecomp.android/files/mods/,
+     each in a folder of its own with the mod's romfs folder in it.
+  2. No more soft lock above 60 FPS the first time you talk to the Chancellor (Windows 0.68.2, its issue #24): at high
+     frame rates the throne room scene could stop the second time Mario turns into Peach. A wait of the game's field
+     scripts for a character's motion now ends when that character is hidden, as it does at 60 FPS
+     (runtime/hle/field_motion.c). On Android the game is loaded 0x6000000000 lower, so the fix reaches the game's
+     functions through GADDR(), like the rest.
+  3. Settings > Video > "Modest PC" (Windows 0.68.0): press it twice and the settings that cost the GPU the most go
+     down at once (720p inside the game, SMAA, 4x anisotropic filtering, the game's own shadows and texture detail, no
+     supersampling, extra sharpness, HD textures or frame generation, 60 FPS); Reset brings back the defaults. On
+     Windows the game asks once whether to use them on a GPU with 4 GB or less or an integrated one; on Android it
+     doesn't ask (every phone's GPU is integrated and shares the memory), the row is there. The Anti-aliasing row
+     now marks SMAA as its default, which the settings' default already was (on Android the row lists Off, SMAA and
+     Snapdragon GSR 2; Windows only changed its own row).
+  4. Shaders (Windows 0.68.1, its issue #23): a pixel a shader drops is now written out as `demote` (it stops drawing
+     but still helps its neighbours with their derivatives), which is what the shader compiler already made of it on
+     Vulkan 1.3, so nothing changes on screen. The shaders that drop pixels are built again once, the first time each
+     is drawn after updating. The quad operations that fix black specks on old AMD cards stay off on phones.
+  5. What stays out: the faster game code for x86 processors without AVX2 (Windows 0.67.0: this is arm64) and the
+     update notice (the app has none). What the device builds the game's code from is the same as in 0.15.1 (the
+     generator, the runtime headers and game_overrides.c), except the table of version 1.0.1's addresses, which gains
+     the 3 functions of item 2.
+  Tested on the AYN Thor (Adreno 740, Android 13) with the test app (org.smrpgrecomp.android.test), updated from
+  0.15.1-alpha, and version 1.0.0 of the game: the update built the game's code again in 147 s (1 piece compiled, the
+  other 1242 reused, no pause for heat), and the game started with no errors. With a test mod that puts German text in
+  the British English tables (in files/mods/), the log said "2 of the game's files replaced"; with English (UK) the
+  load screen was in German, and with English (US) it stayed in English and the mod's "[mods]" line said to pick
+  English (UK): the first mod tried on Android. The Chancellor's scene with the game at 120 FPS went past Mario's
+  pantomime and on, at 720p (the throne room ran at about 70 FPS on the Thor; up to the equipment tutorial) and at 25 %
+  resolution (120 FPS). A test build that logged item 2's check saw it running during the scene with the character
+  always shown, so it never had a wait to end: on Windows the soft lock came at 240 FPS and not at 120. The
+  Anti-aliasing row's default mark (item 3) was set after these tests and checked in the code only.
+
 0.15.1-alpha (2026-12-15) — Fix for crashes in some battle and field effects (issue #2)
   1. The game could close in some effects (issue #2: a Snifit's bullet, the triple move, the whirlpools in the Sea). The
      cause was in the arm64 code the generator makes: a run of floating-point instructions that reads the flags passes

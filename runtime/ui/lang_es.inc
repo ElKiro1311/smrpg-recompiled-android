@@ -285,6 +285,18 @@
  "Japonés"},
 {"English",
  "Inglés"},
+{"English (US)",
+ "Inglés (EE. UU.)"},
+{"English (UK)",
+ "Inglés (Reino Unido)"},
+{"Spanish (Spain)",
+ "Español (España)"},
+{"Spanish (Latin America)",
+ "Español (Latinoamérica)"},
+{"French (France)",
+ "Francés (Francia)"},
+{"French (Canada)",
+ "Francés (Canadá)"},
 {"Spanish",
  "Español"},
 {"French",
@@ -1078,3 +1090,59 @@
  "Listo"},
 {"Drag to move, pinch to resize",
  "Arrastra para mover; con dos dedos, el tamaño."},
+// (SMRPG) Modest PC: the Video tab's row, its impact and the one-time question (menu.mm)
+{"Modest PC",
+ "Equipo modesto"},
+{"In use",
+ "En uso"},
+{"Apply",
+ "Aplicar"},
+{"Lighter settings for a modest PC (a graphics card with 4 GB of video memory or less, or an integrated one): internal "
+ "resolution 720p with the default upscaling, SMAA, 4x anisotropic filtering, the game's own shadows and texture "
+ "detail, no supersampling, extra sharpness, HD textures or frame generation, and 60 FPS at most, with battles and "
+ "the world map at 60. What is already lighter stays as it is (a lower or Dynamic internal resolution, Bilinear, "
+ "anti-aliasing off, less filtering), and the display mode, V-sync, widescreen and HDR do not change. Asks for "
+ "confirmation: press again. \"Undo\" goes back.",
+ "Ajustes más ligeros para un equipo modesto (una tarjeta gráfica con 4 GB de memoria de vídeo o menos, o una "
+ "integrada): resolución interna 720p con el escalado por defecto, SMAA, filtrado anisótropo 4x, las sombras y el "
+ "detalle de texturas del juego, sin supersampling, nitidez extra, texturas HD ni generación de fotogramas, y 60 FPS "
+ "como máximo, con los combates y el mapa del mundo a 60. Lo que ya sea más ligero se queda como está (una "
+ "resolución interna menor o Dinámica, Bilineal, el antialiasing desactivado, menos filtrado), y el modo de "
+ "pantalla, la V-sync, la pantalla ancha y el HDR no cambian. Pide confirmación: pulsa otra vez. «Deshacer» lo "
+ "revierte."},
+{"\n\nThis PC: %s, %s of video memory%s.",
+ "\n\nEste PC: %s, %s de memoria de vídeo%s."},
+{" (integrated)",
+ " (integrada)"},
+{"In use: nothing more to save.",
+ "En uso: no queda nada que ahorrar."},
+{"GPU: from %s to %s times the pixels of 1080p: about %s ms less per frame (measured now: %s ms), plus what the "
+ "effects it turns off cost (see their rows).",
+ "GPU: de %s a %s veces los píxeles de 1080p: unos %s ms menos por fotograma (medido ahora: %s ms), más lo que "
+ "cuesten los efectos que apaga (mira sus filas)."},
+{"GPU: the internal resolution stays as it is (it is that light already); the effects it turns off cost what their "
+ "rows say.",
+ "GPU: la resolución interna se queda como está (ya es así de ligera); los efectos que apaga cuestan lo que dicen "
+ "sus filas."},
+{"GPU: from %s to %s times the pixels of 1080p, without what the effects it turns off cost (see their rows).",
+ "GPU: de %s a %s veces los píxeles de 1080p, sin lo que cuestan los efectos que apaga (mira sus filas)."},
+{"Video memory: about %s less (render targets, shadow map, HD textures).",
+ "Memoria de vídeo: unos %s menos (destinos de render, mapa de sombras, texturas HD)."},
+{"Settings for a modest PC",
+ "Ajustes para un equipo modesto"},
+{"This PC draws with an integrated graphics chip (%s).",
+ "Este PC dibuja con una gráfica integrada (%s)."},
+{"Your graphics card (%s) has %s of video memory.",
+ "Tu tarjeta gráfica (%s) tiene %s de memoria de vídeo."},
+{"The game can use lighter settings so it runs more smoothly: internal resolution 720p, the game's own shadows, 4x "
+ "anisotropic filtering, no extra effects and 60 FPS at most. What is already lighter stays as it is.",
+ "El juego puede usar ajustes más ligeros para ir más fluido: resolución interna 720p, las sombras del juego, "
+ "filtrado anisótropo 4x, sin efectos extra y 60 FPS como máximo. Lo que ya sea más ligero se queda como está."},
+{"You can change them any time in this menu's Video tab: \"Modest PC\" applies them again and \"Reset\" puts the "
+ "defaults back.",
+ "Puedes cambiarlos cuando quieras en la pestaña Vídeo de este menú: «Equipo modesto» los vuelve a aplicar y "
+ "«Restablecer» pone los de por defecto."},
+{"Use lighter settings",
+ "Usar ajustes ligeros"},
+{"Keep the current ones",
+ "Dejar los actuales"},

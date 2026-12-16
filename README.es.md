@@ -59,7 +59,7 @@ El APK no lleva nada del juego: el código del juego sale de tus archivos, en tu
 copiar tú `exefs/` y `romfs/` a `Android/data/org.smrpgrecomp.android/files/extracted/`.
 
 El menú de ajustes se abre con el botón Atrás (o con Home en un mando), y sale en español si el idioma del juego es el
-español (Vídeo > Idioma del juego). La generación de fotogramas usa el
+español (de España o de Latinoamérica: Vídeo > Idioma del juego). La generación de fotogramas usa el
 `Lossless.dll` de tu copia de Lossless Scaling (de pago, en Steam), que copias a
 `Android/data/org.smrpgrecomp.android/files/`: ni el repositorio ni el APK lo llevan ni lo descargan.
 

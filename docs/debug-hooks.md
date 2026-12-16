@@ -157,6 +157,20 @@ Use it with `LARECOMP_INPUT` (to get into a save) and `LARECOMP_SAVE_DIR` (so th
 
 All of these write to the log (`lasrecomp.log` in the data folder, or the run's redirected output).
 
+### diagnostics.txt
+
+Players cannot easily set environment variables, so the data folder (the one with `lasrecomp.log`, normally the folder
+with `smrpg-recomp.exe`) can hold a `diagnostics.txt` that sets `LARECOMP_*` switches for them. It is read right after the data folder is
+chosen, before anything reads the switches.
+
+- One `NAME=VALUE` per line. Blank lines and lines starting with `#` are skipped; spaces, tabs, a CR and a UTF-8 BOM
+  are trimmed.
+- Only names that start with `LARECOMP_` count. A variable that is already set in the environment wins.
+- At most 64 lines of up to 1024 bytes; anything past that is ignored.
+- Each line applied is logged as `[diag] NAME=VALUE (diagnostics.txt)`; each skipped line says why.
+- Switches that `main()` reads before the data folder is known (`LARECOMP_NO_LAUNCHER`, `LARECOMP_INPUT`,
+  `LARECOMP_FORCE_LAUNCHER`, `LARECOMP_REEXEC`) cannot be set this way.
+
 | Variable | Values | What it does |
 |---|---|---|
 | `LARECOMP_FPS_INTERVAL` | seconds | How often the fps line is logged (default 2). |
@@ -164,7 +178,7 @@ All of these write to the log (`lasrecomp.log` in the data folder, or the run's 
 | `LARECOMP_SLOW_FRAME_MS` | ms | Log a `[slow]` line for frames slower than this, with what the renderer did (default 50, 0 off). |
 | `LARECOMP_SLOW_FRAME_LOADS` | 1 | Log the slow frames of a level change too (its first 2 s and the title / file select, normally only counted). |
 | `LARECOMP_HANG_DUMP` | seconds | Write a `[hang]` dump when the game or renderer is stuck this long (default 30, 0 off). |
-| `LARECOMP_LOG_FILES` | 1 | Log each game file read. |
+| `LARECOMP_LOG_FILES` | 1 | Log each game file read: every file a read covers (the game reads in aligned blocks, so the file before or after the one it wants can show up too). |
 | `LARECOMP_LOG_LEVELREQ` | 1 | Log each level change request (level and spawn point). |
 | `LARECOMP_LOG_LINK` | frames | Log Link's position every N frames. |
 | `LARECOMP_LOG_FLAGS` | 1 | Log event flag changes in the loaded save. |
@@ -198,6 +212,8 @@ These work on both Metal and Vulkan unless noted.
 | `LARECOMP_UI_SPIN` | 0 / 1 | The window thread's loop. Android default 0: peek the event queue once and sleep on the runtime's timer (SDL_WaitEventTimeout busy-spins there - a full core of pure heat). Everywhere else default 1: SDL_WaitEventTimeout sleeps properly and wakes per event - better input latency at 120-240 fps. Either value forces that platform's other loop. |
 | `LARECOMP_SHADER_TOUR` | frames per spot | Warp through every warp spot so its shaders get compiled, then exit. |
 | `LARECOMP_INTEGRATED` | 0 / 1 | Treat the GPU as dedicated (0) or integrated (1) when picking default video settings. |
+| `LARECOMP_VRAM_MB` | MB | Treat the GPU as having that much video memory (the largest device-local heap): the one-time "Settings for a modest PC" question is for 4 GB or less, or an integrated GPU. |
+| `LARECOMP_MODEST_PROMPT` | 0 / 1 | 1: ask that question anyway, a few seconds into the game (also in test runs, which never ask it otherwise, when it was answered before and when the settings are that light already); 0: never. |
 | `LARECOMP_DYN_TEST` | number | Pin Dynamic resolution at this render height (units of 1080 lines). |
 | `LARECOMP_GAME_DYNRES` | 1 | Turn the game's own dynamic resolution back on (it is off by default). |
 | `LARECOMP_NO_SCALE` | 1 | Keep all render targets at the game's own size (no resolution scaling). |
@@ -274,6 +290,7 @@ The per-GPU default switches are explained, with the GPUs they were tested on, i
 | `LARECOMP_VK_MATCH_REFRESH` | 0 | Android: never ask the display for a refresh rate (the menu's display refresh option then does nothing; by default 60 Hz at 60 fps, and frame generation's rate while it runs). |
 | `LARECOMP_VK_PACING_LOG` | frames | With display timing: log the target refresh and the real present time of the first N paced frames (raw `[pacing]` lines, in ns). |
 | `LARECOMP_SIM_SLOW_FRAME_MS` | ms | Sleep this long every frame after frame 2600, to simulate a slow machine. |
+| `LARECOMP_CRT_FMA3` | `0` | Windows: the C library's math without the FMA instruction, as on a CPU without FMA. With the game code built for x86-64-v2 and `-DSIMD_EXACT_FMA`, each of the game's multiply-adds costs a software `fmaf`, as on Sandy or Ivy Bridge up to 0.66.0; without that define, as since 0.67.0, they go in double precision (runtime/simd_fp.h). |
 | `LARECOMP_SLOW_FRAME_UNTIL` | frame | With `LARECOMP_SIM_SLOW_FRAME_MS`: stop at that frame (recovery tests). |
 | `LARECOMP_SPIKE_MS` | ms | Stall the presenting thread this long every N frames. |
 | `LARECOMP_SPIKE_EVERY` | frames | How often `LARECOMP_SPIKE_MS` stalls (default 60). |
@@ -292,6 +309,7 @@ The per-GPU default switches are explained, with the GPUs they were tested on, i
 | `LARECOMP_MINIGAME_60` | `0` | Minigames and the world map at the FPS limit, as before the Windows port's 0.55.1 (they count frames: too fast above 60). By default the vsync is at 60 Hz while one runs; `[minigame]` lines log each start and end, and `[field]` the mode of the field's own time step. |
 | `LARECOMP_MINIGAME_TEST` | `<frame>:<type>,<frame>` | (Tests) at the first frame (`Time.frameCount`) create that minigame through `MiniGameController.ProcessScriptCommand(type, 0)` (350: the quiz), and updates it every frame through `cmd_update_mini_game`, as the field event's minigame loop does, until at the second frame it clears `MiniGameController.Instance`, as its end does. While the test minigame runs it also takes player control away the field event's way (`cmd_player_lock`: `FieldSystem.IsPlayerLocked = 1`, released at the end frame), so the field player cannot move and overwrite the minigame walker's transform, as in real play. Nothing else runs a minigame created from a field save, so without this the instance is created but never updated. |
 | `LARECOMP_DT_SITES` | `1` | In battle, every 10 s a `[dtsite]` line per place in the game's code that reads Unity's `deltaTime` or `unscaledDeltaTime` (its return address), inside a paced logic step or once per frame: how many reads and their average value. |
+| `LARECOMP_ANIM_WAIT_HIDDEN` | `0` | A field script's wait for a character's motion (`cmd_set_motion` with "wait") keeps waiting while that character's animator is hidden or disabled, as the game does. By default it ends there (since 0.68.2-beta, runtime/hle/field_motion.c: issue #24, the soft lock above 60 FPS the first time you talk to the Chancellor); a `[field]` line logs the first 8 waits ended that way. |
 | `LARECOMP_STEP_DT` | `0` | The battle's logic steps read Unity's frame time as it is, not 1/60 s (as in the first test of the Windows port's 0.57.0), for comparison. |
 | `LARECOMP_LOG_DT` | `1` | Once a second, a `[dt]` line: Unity's `Time.deltaTime` and `unscaledDeltaTime` averaged over the frames since the previous one, against the real time per frame. |
 | `LARECOMP_SHADOW_RES` | pixels | The size of the sun's shadow map (256 to 8192), whatever the "Shadow resolution" setting says; a `[shadow]` line logs each change of the shadow settings URP reads (size, distance, cascades, soft shadows). |
