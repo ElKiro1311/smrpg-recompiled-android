@@ -39,12 +39,21 @@ final class Deck implements DisplayManager.DisplayListener {
         displays.registerDisplayListener(this, null);
     }
 
-    // The screen for the panel (null: there is none, or it is off)
+    // The screen for the panel: another one of the device itself (null: there is none, or it is off)
     private Display second() {
         int own = activity.getWindowManager().getDefaultDisplay().getDisplayId();
         for (Display d : displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION))
-            if (d.getDisplayId() != own && d.getState() != Display.STATE_OFF) return d;
+            if (d.getDisplayId() != own && d.getState() != Display.STATE_OFF && builtIn(d)) return d;
         return null;
+    }
+    // Not a television, a monitor or a wireless screen: Android copies the game to those, and stops as soon as an app
+    // shows something of its own there.
+    private static boolean builtIn(Display d) {
+        try {
+            return (Integer) Display.class.getMethod("getType").invoke(d) == 1;  // (hidden: Display.TYPE_INTERNAL)
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return d.toString().contains("type INTERNAL");
+        }
     }
 
     void setOn(boolean v) {
@@ -101,7 +110,7 @@ final class Deck implements DisplayManager.DisplayListener {
         p.setCancelable(false);  // (the back gesture on that screen would close it)
         try {
             p.show();
-        } catch (WindowManager.InvalidDisplayException e) {
+        } catch (WindowManager.InvalidDisplayException | WindowManager.BadTokenException e) {
             Log.w(TAG, "the second screen went away: " + e);
             return;
         }

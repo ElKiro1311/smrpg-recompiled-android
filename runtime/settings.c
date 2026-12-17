@@ -6,6 +6,7 @@
 #include <string.h>
 #include <ctype.h>
 #include <math.h>  // (SMRPG: lroundf in settings_fps_limit)
+#include <pthread.h>
 
 #include "hle.h"
 #include "input_bind.h"
@@ -545,8 +546,11 @@ static void settings_load_file(void) {
 }
 
 void settings_save(void) {
+    // (the menu, the touch controls and the second screen's panel save from threads of their own: one at a time)
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+    pthread_mutex_lock(&lock);
     FILE *f = fopen(SETTINGS_FILE, "w");
-    if (!f) { LOG("[settings] cannot write %s\n", SETTINGS_FILE); return; }
+    if (!f) { LOG("[settings] cannot write %s\n", SETTINGS_FILE); pthread_mutex_unlock(&lock); return; }
     fprintf(f, "# " APP_NAME " settings (edited from the in-game menu: F1, Esc, or Minus+Plus on a controller)\n");
     fprintf(f, "aspect = %s\n", g_settings.aspect == ASPECT_ORIGINAL ? "original" : "unlocked");
     g_settings.fullscreen = g_settings.window_mode != WIN_WINDOW;
@@ -667,4 +671,5 @@ void settings_save(void) {
     fprintf(f, "rando_seed = %s\n", g_settings.rando_seed);
     if (g_settings.rando_options[0]) fprintf(f, "rando_options = %s\n", g_settings.rando_options);
     fclose(f);
+    pthread_mutex_unlock(&lock);
 }

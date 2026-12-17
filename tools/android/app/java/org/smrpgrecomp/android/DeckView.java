@@ -53,6 +53,7 @@ final class DeckView extends View {
 
     private DeckState now = new DeckState();
     private DeckState.Bag bag = new DeckState.Bag();
+    private boolean opened;                         // the bag has come at least once: before that, nothing is said of it
     private int tab = TEAM, chosen = -1;
     private boolean everyFoe;                       // the HP of the enemies that the player has not looked into as well
     private float down;                             // how far the list is scrolled
@@ -93,6 +94,7 @@ final class DeckView extends View {
     }
     void showBag(DeckState.Bag b) {
         bag = b;
+        opened = true;
         if (listed()) invalidate();
     }
 
@@ -330,7 +332,7 @@ final class DeckView extends View {
         list.set(body.left, body.top + 1.2f * u, body.right, body.bottom - foot);
         if (scroller.computeScrollOffset()) { down = scroller.getCurrY(); postInvalidateOnAnimation(); }
         down = Math.max(0, Math.min(down, bottom()));
-        if (all.isEmpty()) write(c, now.word("none"), body.centerX(), list.centerY(), 3.8f * u, DIM, false, 0, body.width());
+        if (all.isEmpty() && opened) write(c, now.word("none"), body.centerX(), list.centerY(), 3.8f * u, DIM, false, 0, body.width());
         if (tab == DIARY && chosen < 0 && !all.isEmpty()) chosen = 0;   // (the last entry: where the story is)
         c.save();
         c.clipRect(list);

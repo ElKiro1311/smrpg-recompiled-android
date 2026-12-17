@@ -179,17 +179,18 @@ static void copy(int which) {
 void deck_tick(void) {
     static uint64_t last;
     static unsigned frames;
-    static int told;
+    static int told, had;
     if (!told) told = 1, show();
     const char *to = ENV("LARECOMP_DECK_TEST");
     int want = to ? DECK_NOW | DECK_BAG : atomic_load_explicit(&wanted, memory_order_relaxed);
-    if (!want) return;
+    if (!want) { had = 0; return; }
     uint64_t now = renderer_present_count();
     if (now == last) return;  // (the game reads the controller several times per frame)
     last = now;
     frames++;
     if (frames % 6 == 0) copy(0);
-    if (want & DECK_BAG && frames % 30 == 1) copy(1);
+    if (want & DECK_BAG && (frames % 30 == 1 || !(had & DECK_BAG))) copy(1);  // (at once when its tab is opened)
+    had = want;
     if (to && frames % 60 == 0) test(to, frames);
 }
 RT_ON_RESET(deck_reset) {
