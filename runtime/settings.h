@@ -116,6 +116,7 @@ typedef struct {
     int touch_size;      // percent, 50..150
     int touch_layout;    // 1: touch_pos is the player's layout; 0: the pad's own
     int touch_pos[N_TOUCH_POS];
+    bool second_screen;  // (SMRPG, Android) a device with a second screen shows the party, the fight and the bag on it (hle/deck.c)
     bool move_360;       // analog movement in any direction (the game snaps the stick to 8): runtime/hle/qol.c
     bool blur_removal;   // no tilt-shift blur at the top / bottom of the screen
     bool hide_hero_icon; // no Hero Mode icon on the HUD

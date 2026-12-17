@@ -883,6 +883,8 @@ static void fill_state(Cpu *c) {
       give_item_tick(c, renderer_present_count());  // (its Link's Awakening parts check g_game_las themselves)
       extern void qol_tick(void);
       qol_tick();
+      extern void deck_tick(void);  // (the panel of a second screen: runtime/hle/deck.c; nothing while there is none)
+      if (!g_game_las) deck_tick();
     }
     // (SMRPG: the rest is Link's Awakening's - warps, chambers, digs, pots, shells, the run timer, companions - and
     // reads its addresses, which in SMRPG hold something else of this game's: none of it runs)

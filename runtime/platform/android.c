@@ -247,3 +247,49 @@ JNIEXPORT void JNICALL Java_org_smrpgrecomp_android_TouchControlsView_nativeTouc
     }
     input_touch_layout(buf);
 }
+
+// ---- the panel of a second screen (Deck.java, runtime/hle/deck.c)
+#include "../hle/deck.h"
+
+// Once the game runs, and when the player changes the setting: MainActivity.deckShow posts it to the UI thread, which
+// looks for the second screen (with none, or the setting off, there is no window and nothing asks for data).
+void android_deck_show(bool on) {
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jobject act = env ? (jobject)SDL_GetAndroidActivity() : NULL;
+    if (!act) return;
+    jmethodID m = a_method(env, act, "deckShow", "(Z)V");
+    if (m) (*env)->CallVoidMethod(env, act, m, (jboolean)on);
+    if ((*env)->ExceptionCheck(env)) (*env)->ExceptionClear(env);
+    (*env)->DeleteLocalRef(env, act);
+}
+
+JNIEXPORT void JNICALL Java_org_smrpgrecomp_android_Deck_nativeScreen(JNIEnv *env, jclass clazz, jboolean there) {
+    (void)env;
+    (void)clazz;
+    deck_screen_set(there);
+}
+
+JNIEXPORT void JNICALL Java_org_smrpgrecomp_android_Deck_nativeWant(JNIEnv *env, jclass clazz, jint what) {
+    (void)env;
+    (void)clazz;
+    deck_want(what);
+}
+
+// The last copy in UTF-8 (NewStringUTF wants Java's own form of it, so the bytes go as they are); null: nothing new
+JNIEXPORT jbyteArray JNICALL Java_org_smrpgrecomp_android_Deck_nativeRead(JNIEnv *env, jclass clazz, jint which, jboolean again) {
+    (void)clazz;
+    char *s = deck_read(which, again);
+    jsize n = s ? (jsize)strlen(s) : 0;
+    jbyteArray a = s ? (*env)->NewByteArray(env, n) : NULL;
+    if (a) (*env)->SetByteArrayRegion(env, a, 0, n, (const jbyte *)s);
+    free(s);
+    return a;
+}
+
+JNIEXPORT void JNICALL Java_org_smrpgrecomp_android_Deck_nativeOrder(JNIEnv *env, jclass clazz, jstring order) {
+    (void)clazz;
+    const char *s = order ? (*env)->GetStringUTFChars(env, order, NULL) : NULL;
+    if (!s) return;
+    deck_order(s);
+    (*env)->ReleaseStringUTFChars(env, order, s);
+}

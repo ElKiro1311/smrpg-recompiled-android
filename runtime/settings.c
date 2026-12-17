@@ -98,6 +98,7 @@ Settings g_settings = {
     .touch_mode = TOUCH_AUTO,
     .touch_opacity = 60,
     .touch_size = 100,
+    .second_screen = true,
 };
 
 // The game's own text languages: (SMRPG) a set of tables each in Data/StreamingAssets/data_tbl/lang/ (message_<x>.tbl,
@@ -453,6 +454,7 @@ static void settings_load_file(void) {
         else if (!strcmp(key, "touch_opacity")) g_settings.touch_opacity = atoi(val);
         else if (!strcmp(key, "touch_size")) g_settings.touch_size = atoi(val);
         else if (!strcmp(key, "touch_pos")) settings_touch_pos_load(val);
+        else if (!strcmp(key, "second_screen")) g_settings.second_screen = atoi(val) != 0;
         else if (!strcmp(key, "move_360")) g_settings.move_360 = atoi(val) != 0;
         else if (!strcmp(key, "blur_removal")) g_settings.blur_removal = atoi(val) != 0;
         else if (!strcmp(key, "hide_hero_icon")) g_settings.hide_hero_icon = atoi(val) != 0;
@@ -605,6 +607,7 @@ void settings_save(void) {
                                     : g_settings.touch_mode == TOUCH_OFF ? "off" : "auto");
     fprintf(f, "touch_opacity = %d\n", g_settings.touch_opacity);
     fprintf(f, "touch_size = %d\n", g_settings.touch_size);
+    fprintf(f, "second_screen = %d\n", g_settings.second_screen);
     if (g_settings.touch_layout) {  // ("cx,cy,size" per control, thousandths: only when the player moved them)
         char b[N_TOUCH_POS * 8];
         size_t o = 0;

@@ -17,6 +17,7 @@
 extern "C" bool g_game_las;  // runtime/game_addresses.c (false en SMRPG)
 
 extern "C" {
+#include "../hle/deck.h"
 #include "../input_bind.h"
 #include "../settings.h"
 int input_pad_family(void);              // runtime/hle/input.c
@@ -413,6 +414,14 @@ extern "C" void controls_tab_draw(float scale) {
             menu_set_open(false);  // (the pad has the screen while its controls are being moved)
         }
         if (opt_button("Reset layout", "Puts the pad's controls back in their original places.")) input_touch_layout_reset();
+        // (SMRPG, Android) The panel of the second screen (runtime/hle/deck.c): only on a device that has one
+        if (deck_screen()) {
+            opt_section("Second screen");
+            if (opt_toggle("Panel on the second screen", &g_settings.second_screen, true,
+                           "Shows the party, the enemies, the items and the travel diary on the device's other screen while you "
+                           "play. Turn it off to use that screen for something else."))
+                deck_screen_changed();
+        }
 #endif
         opt_end();
         return;

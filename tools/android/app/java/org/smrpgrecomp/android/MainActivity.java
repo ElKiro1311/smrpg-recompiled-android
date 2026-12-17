@@ -121,6 +121,36 @@ public class MainActivity extends SDLActivity {
         });
     }
 
+    // Called by the program once the game runs, and when the player changes the setting: the panel on the second screen
+    // (Deck.java), for the devices that have one.
+    private Deck deck;
+    public void deckShow(final boolean on) {
+        runOnUiThread(() -> {
+            if (isDestroyed()) return;
+            if (deck == null) deck = new Deck(this);
+            deck.setOn(on);
+        });
+    }
+
+    @Override
+    protected void onPause() {
+        if (deck != null) deck.pause();
+        super.onPause();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (deck != null) deck.resume();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (deck != null) deck.close();
+        deck = null;
+        super.onDestroy();
+    }
+
     // The game code builder's files (assets/gen.zip, tools/android/gen_zip.sh: Python's standard library, the
     // generator, zig's lib/, the headers) into <internal files>/gen, once per install or update, on a thread of its own:
     // tens of thousands of files. gen/.ready marks it done (runtime/gamebuild.c waits for it).
