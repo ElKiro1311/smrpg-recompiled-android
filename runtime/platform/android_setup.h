@@ -5,8 +5,8 @@
 #pragma once
 #include <stdbool.h>
 
-enum { SETUP_HIDE, SETUP_FILES, SETUP_BUILD, SETUP_FAILED };          // (MainActivity.SETUP_*)
-enum { ANSWER_NONE, ANSWER_FILES_READY, ANSWER_EXIT, ANSWER_RETRY };  // (MainActivity.ANSWER_*)
+enum { SETUP_HIDE, SETUP_FILES, SETUP_BUILD, SETUP_FAILED, SETUP_SCREENS };   // (MainActivity.SETUP_*)
+enum { ANSWER_NONE, ANSWER_FILES_READY, ANSWER_EXIT, ANSWER_RETRY, ANSWER_CHOSEN };  // (MainActivity.ANSWER_*)
 
 // Shows a step: SETUP_BUILD with how far the build is (0..1), SETUP_FAILED with why. A new step clears the answer.
 void android_setup_show(int stage, double fraction, const char *text);
@@ -15,3 +15,7 @@ int android_setup_answer(void);
 // The game's files aren't in <root>/exefs: the setup screen asks for the folder with them and the activity copies them
 // in. true: they are there now; false: the player closed the app instead.
 bool android_setup_files(const char *root);
+// Before anything else, once, and only on a device with two screens of its own (AYN Thor): whether to play on both. The
+// activity keeps the answer until the game runs and asks for it (android_screens_choice, runtime/hle/deck.c).
+void android_setup_screens(void);
+int android_screens_choice(void);  // 1: both, 0: one, -1: nothing new

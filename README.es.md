@@ -40,6 +40,13 @@ la pantalla lo devuelve.
 pantalla al acabar) y **Reiniciar la disposición**. Se guardan con los demás ajustes, y el mando se queda fuera del
 recorte de la cámara y de las esquinas redondeadas.
 
+## Dos pantallas
+
+En una consola portátil con dos pantallas propias, como la AYN Thor, la app pregunta la primera vez si quieres jugar en
+una o en las dos. Con las dos, el juego se queda en la de arriba y la otra enseña el grupo, los enemigos en combate, los
+objetos, los objetos clave, el diario de viaje y algunas opciones. Puedes cambiarlo cuando quieras en **Ajustes >
+Controles > Segunda pantalla**. No es para televisores ni monitores.
+
 ## Instalar
 
 Todo se hace en el aparato; no hace falta un PC.

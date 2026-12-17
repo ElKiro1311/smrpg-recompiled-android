@@ -421,6 +421,7 @@ int main(int argc, char **argv) {
         bool files = f != NULL;
         if (f) fclose(f);
 #ifdef __ANDROID__
+        if (!no_launcher && !getenv("LARECOMP_INPUT")) android_setup_screens();  // (one screen or both: asked once)
         if (!files && !no_launcher) files = android_setup_files(root);  // (the player's own copy, from a folder)
 #endif
         if (!files) {

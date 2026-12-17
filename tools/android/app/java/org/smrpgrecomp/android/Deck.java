@@ -40,10 +40,14 @@ final class Deck implements DisplayManager.DisplayListener {
     }
 
     // The screen for the panel: another one of the device itself (null: there is none, or it is off)
-    private Display second() {
-        int own = activity.getWindowManager().getDefaultDisplay().getDisplayId();
-        for (Display d : displays.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION))
-            if (d.getDisplayId() != own && d.getState() != Display.STATE_OFF && builtIn(d)) return d;
+    private Display second() { return find(activity, false); }
+    // Whether the device has such a screen at all, on or off (MainActivity's question before the game)
+    static boolean has(Activity a) { return find(a, true) != null; }
+    private static Display find(Activity a, boolean evenOff) {
+        int own = a.getWindowManager().getDefaultDisplay().getDisplayId();
+        DisplayManager all = (DisplayManager) a.getSystemService(Context.DISPLAY_SERVICE);
+        for (Display d : all.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION))
+            if (d.getDisplayId() != own && (evenOff || d.getState() != Display.STATE_OFF) && builtIn(d)) return d;
         return null;
     }
     // Not a television, a monitor or a wireless screen: Android copies the game to those, and stops as soon as an app

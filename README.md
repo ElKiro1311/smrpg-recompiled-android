@@ -39,6 +39,13 @@ a control with one finger, resize it with two, and Done in the middle of the scr
 layout**. They are saved with the rest of the settings, and the pad keeps clear of the camera's cutout and the rounded
 corners.
 
+## Two screens
+
+On a handheld with two screens of its own, such as the AYN Thor, the app asks the first time whether to play on one or on
+both. With both, the game stays on the top screen and the other one shows the party, the enemies in a battle, the items,
+the key items, the travel diary and some options. Change it at any time in **Settings > Controls > Second screen**. It is
+not for televisions or monitors.
+
 ## Installing
 
 Everything happens on the device; no PC is needed.

@@ -154,7 +154,7 @@ OSFLAGS  := -fPIC -Wno-format -DSMRPG_ANDROID
 # the Android version (the APK's: the first "x.y.z-alpha|beta" of CHANGELOG-ANDROID.txt) in the menu and the log
 ANDROID_VN := $(shell sed -n 's/^\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*-[a-z]*\) .*/\1/p' CHANGELOG-ANDROID.txt | head -1)
 OSFLAGS  += -DANDROID_APP_VERSION=\"$(ANDROID_VN)\"
-$(B)/rt/main.o $(B)/rt/ui/menu.o: CHANGELOG-ANDROID.txt
+$(B)/rt/main.o $(B)/rt/ui/menu.o $(B)/rt/ui/tr.o: CHANGELOG-ANDROID.txt
 ifeq ($(ABI),arm64-v8a)
 GENSIMD  := --simd asm
 # the game, 0x60_0000_0000 lower (runtime/guest_addr.h): with 39-bit addresses, its usual place belongs to Android

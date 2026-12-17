@@ -6,6 +6,26 @@ this version (tools/android/apk.sh: versionName; versionCode = x*10000 + y*100 +
 Base: the Windows port 0.48.0-beta (https://github.com/ElKiro1311/smrpg-recompiled; CHANGELOG.txt has its history up to
 there).
 
+0.17.0-alpha (2026-12-17) — Play on both screens of handhelds such as the AYN Thor
+  1. Dual-screen mode, for devices with two screens of their own. The game stays on the top screen and the other one
+     shows, with the game's own words and names: the party (HP, level, gear, stats, EXP to the next level), the enemies
+     in a battle, the items, the key items, the travel diary and some options of the Cheats tab, which change with a
+     tap. An enemy's HP and weaknesses only show once it has been Thought Peeked, unless an option of the panel is
+     turned on. The controller stays with the game (runtime/hle/deck.c reads the game's memory, only while the panel is
+     there; Deck.java, DeckState.java and DeckView.java draw it).
+  2. It is off until the player chooses it: the first time, before the game's files are asked for or the game starts,
+     the app asks whether to play on one screen or on both. From then on it is in Settings > Controls > Second screen.
+     A device with one screen is not asked and has nothing new, and the panel never goes to a television, a monitor or a
+     wireless screen.
+  3. The settings file is saved by one thread at a time: the menu, the touch controls and the panel could write it at
+     once.
+  What the device builds the game's code from is the same as in 0.16.0: updating from it builds nothing again.
+  Tested on the AYN Thor (Adreno 740, Android 13) with the test app (org.smrpgrecomp.android.test) and version 1.0.0 of
+  the game: the question, answered with the controller, opens the panel and does not come back the next time. With a
+  saved game, the party, the items with what they do, the key items, the diary, the options and a battle's two enemies
+  show on the lower screen; it comes back after leaving the app and after turning the screen off and on. Walking and
+  fighting at 1080p ran at 60 FPS with the panel and without it, with the same few slower moments.
+
 0.16.0-alpha (2026-12-16) — The Windows port's fixes up to its 0.69.0-beta: all the game's languages, no soft lock above 60 FPS with the Chancellor
   1. Settings > Video > Game language has every language the game has, as the console does (Windows 0.69.0, its issue
      #25): English (US) and English (UK), Spanish (Spain) and Spanish (Latin America), French (France) and French

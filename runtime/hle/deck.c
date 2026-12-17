@@ -180,7 +180,15 @@ void deck_tick(void) {
     static uint64_t last;
     static unsigned frames;
     static int told, had;
-    if (!told) told = 1, show();
+    if (!told) {
+        told = 1;
+#if defined(__ANDROID__)
+        extern int android_screens_choice(void);  // (runtime/platform/android.c: the answer given before the game)
+        int both = android_screens_choice();
+        if (both >= 0) g_settings.second_screen = both, settings_save();
+#endif
+        show();
+    }
     const char *to = ENV("LARECOMP_DECK_TEST");
     int want = to ? DECK_NOW | DECK_BAG : atomic_load_explicit(&wanted, memory_order_relaxed);
     if (!want) { had = 0; return; }

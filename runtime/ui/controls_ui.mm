@@ -417,7 +417,7 @@ extern "C" void controls_tab_draw(float scale) {
         // (SMRPG, Android) The panel of the second screen (runtime/hle/deck.c): only on a device that has one
         if (deck_screen()) {
             opt_section("Second screen");
-            if (opt_toggle("Panel on the second screen", &g_settings.second_screen, true,
+            if (opt_toggle("Panel on the second screen", &g_settings.second_screen, false,
                            "Shows the party, the enemies, the items and the travel diary on the device's other screen while you "
                            "play. Turn it off to use that screen for something else."))
                 deck_screen_changed();

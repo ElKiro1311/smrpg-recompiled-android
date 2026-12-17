@@ -99,7 +99,7 @@ Settings g_settings = {
     .touch_mode = TOUCH_AUTO,
     .touch_opacity = 60,
     .touch_size = 100,
-    .second_screen = true,
+    .second_screen = false,
 };
 
 // The game's own text languages: (SMRPG) a set of tables each in Data/StreamingAssets/data_tbl/lang/ (message_<x>.tbl,

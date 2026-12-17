@@ -178,6 +178,26 @@ bool android_setup_files(const char *root) {
     }
 }
 
+// A method of the activity without arguments that returns a boolean or an int; `none` if it can't be called
+static int ask(const char *name, const char *sig, int none) {
+    JNIEnv *env = (JNIEnv *)SDL_GetAndroidJNIEnv();
+    jobject act = env ? (jobject)SDL_GetAndroidActivity() : NULL;
+    if (!act) return none;
+    jmethodID m = a_method(env, act, name, sig);
+    int v = !m ? none : sig[2] == 'Z' ? (*env)->CallBooleanMethod(env, act, m) : (*env)->CallIntMethod(env, act, m);
+    if ((*env)->ExceptionCheck(env)) { (*env)->ExceptionClear(env); v = none; }
+    (*env)->DeleteLocalRef(env, act);
+    return v;
+}
+
+void android_setup_screens(void) {
+    if (!ask("screensToAsk", "()Z", 0)) return;
+    android_setup_show(SETUP_SCREENS, 0, NULL);
+    for (int a; (a = android_setup_answer()) != ANSWER_CHOSEN && a != ANSWER_EXIT;) SDL_Delay(50);
+    android_setup_show(SETUP_HIDE, 0, NULL);
+}
+int android_screens_choice(void) { return ask("screensChoice", "()I", -1); }
+
 // ---- the on-screen pad (TouchControlsView.java, runtime/hle/input.c)
 // The program shows or hides it: MainActivity.touchPadShow posts to the UI thread, which is the view's own.
 void android_touch_pad_show(bool show) {

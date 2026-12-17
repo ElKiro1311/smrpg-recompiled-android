@@ -56,8 +56,8 @@ import java.util.zip.ZipInputStream;
 public class MainActivity extends SDLActivity {
     private static final String TAG = "SMRPG";
     // the setup screen's steps and the player's answers (runtime/platform/android_setup.h)
-    static final int SETUP_HIDE = 0, SETUP_FILES = 1, SETUP_BUILD = 2, SETUP_FAILED = 3;
-    static final int ANSWER_NONE = 0, ANSWER_FILES_READY = 1, ANSWER_EXIT = 2, ANSWER_RETRY = 3;
+    static final int SETUP_HIDE = 0, SETUP_FILES = 1, SETUP_BUILD = 2, SETUP_FAILED = 3, SETUP_SCREENS = 4;
+    static final int ANSWER_NONE = 0, ANSWER_FILES_READY = 1, ANSWER_EXIT = 2, ANSWER_RETRY = 3, ANSWER_CHOSEN = 4;
     private static final int PICK_GAME_FOLDER = 0x534d;
     // Super Mario RPG 1.0.0 and 1.0.1, the versions the port knows: exefs/main's build IDs and main.npdm's title
     // (runtime/game_addresses/versions.h; the Windows installer checks the same, tools/installer/installer.c)
@@ -130,6 +130,28 @@ public class MainActivity extends SDLActivity {
             if (deck == null) deck = new Deck(this);
             deck.setOn(on);
         });
+    }
+
+    // The question before anything else, only on a device with two screens of its own and only once: play on one or on
+    // both. The answer waits in the app's preferences until the game runs and puts it in its own settings (deck.c), where
+    // the player changes it from then on.
+    private static final String SCREENS_ASKED = "screens_asked", SCREENS_CHOICE = "screens_choice";
+
+    // Called by the program, from its own thread: whether the question is still to be asked
+    public boolean screensToAsk() {
+        return !getPreferences(MODE_PRIVATE).getBoolean(SCREENS_ASKED, false) && Deck.has(this);
+    }
+
+    // Called by the program once the game runs: the answer, only once (1: both screens, 0: one, -1: nothing new)
+    public int screensChoice() {
+        int c = getPreferences(MODE_PRIVATE).getInt(SCREENS_CHOICE, -1);
+        if (c >= 0) getPreferences(MODE_PRIVATE).edit().remove(SCREENS_CHOICE).apply();
+        return c;
+    }
+
+    private void chooseScreens(boolean both) {
+        getPreferences(MODE_PRIVATE).edit().putBoolean(SCREENS_ASKED, true).putInt(SCREENS_CHOICE, both ? 1 : 0).apply();
+        answer = ANSWER_CHOSEN;
     }
 
     @Override
@@ -362,7 +384,21 @@ public class MainActivity extends SDLActivity {
         ensureSetup();
         boolean fresh = st != stage;
         stage = st;
-        if (st == SETUP_FILES) {
+        if (st == SETUP_SCREENS) {
+            if (fresh) {
+                title.setText(t("Play on one screen or on both?", "¿Jugar en una pantalla o en las dos?"));
+                message.setText(t("This device has two screens. With both, the game stays on the top one and the other "
+                                  + "shows your party, the enemies, the items and the travel diary while you play.\n\n"
+                                  + "You can change it at any time in Settings > Controls > Second screen.",
+                                  "Este dispositivo tiene dos pantallas. Con las dos, el juego se queda en la de arriba y "
+                                  + "la otra enseña tu grupo, los enemigos, los objetos y el diario de viaje mientras "
+                                  + "juegas.\n\nPuedes cambiarlo cuando quieras en Ajustes > Controles > Segunda pantalla."));
+                bar.setVisibility(View.GONE);
+                detail.setText("");
+                setButtons(t("One screen", "Una pantalla"), () -> chooseScreens(false),
+                           t("Both screens", "Las dos pantallas"), () -> chooseScreens(true));
+            }
+        } else if (st == SETUP_FILES) {
             if (fresh) showFiles(null);
         } else if (st == SETUP_BUILD) {
             if (fresh) {
