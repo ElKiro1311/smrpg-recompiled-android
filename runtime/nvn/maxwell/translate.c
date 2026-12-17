@@ -131,6 +131,9 @@ typedef struct {
     uint32_t cur_pc;         // (SMRPG) pc of the instruction being translated (TEX.B traces its handle backwards)
     uint8_t tb_upred;        // (SMRPG) predicate (bits 16-19) of the instruction that uses the register being traced
     int lmem_words;          // (SMRPG Android) local memory words (LDL / STL): what the SPH asks for (maxwell_translate)
+    bool lmem_vars;          // (SMRPG Android) GLSL: local memory as one variable per word (every address is a constant)
+    bool structured;         // (SMRPG Android) GLSL: the branches as if / else and loops, no state machine (flow_text)
+    int ssy_vars, pbk_vars;  // (SMRPG Android) GLSL: the SSY / PBK stacks as this many variables (0: arrays; flow_depth)
 } Ctx;
 
 // (SMRPG Android) LARECOMP_VK_VS_NOFMA=1 (test): in GLSL vertex shaders, FFMA as "a * b + c" instead of fma(): the
@@ -1505,6 +1508,25 @@ static void light_tiles_fix(Ctx *c, const uint64_t *code, size_t end, uint32_t p
     sp(&c->body, "    r%d = as_type<uint>(as_type<float>(r%d) * (as_type<float>(%s) * as_type<float>(%s) / as_type<float>(%s)));\n", d, d, a, h, w);  // (GLSL: as_type is rewritten)
 }
 
+// (SMRPG Android) BRA, SSY, PBK, PCNT, SYNC, BRK, CONT, EXIT: they only say what runs next
+static bool flow_op(uint64_t w) {
+    uint32_t t = (uint32_t)(w >> 52);
+    return t == 0xe24 || t == 0xe29 || t == 0xe2a || t == 0xe2b || t == 0xe34 || t == 0xe35 || t == 0xe30 || (w >> 51) == 0x1e1f;
+}
+// (SMRPG Android) The stack of SSY / PBK targets: n variables, the top always in the first one (flow_depth), or an array
+static void flow_push(Ctx *c, const char *st, int n, uint32_t target) {
+    if (!n) { sp(&c->body, "    %s[%s_n++] = %uu;\n", st, st, target); return; }
+    sp(&c->body, "    ");
+    for (int i = n - 1; i > 0; i--) sp(&c->body, "%s%d = %s%d; ", st, i, st, i - 1);
+    sp(&c->body, "%s0 = %uu;\n", st, target);
+}
+static void flow_pop(Ctx *c, const char *st, int n) {
+    if (!n) { sp(&c->body, "    pc = %s[--%s_n]; continue;\n", st, st); return; }
+    sp(&c->body, "    pc = %s0; ", st);
+    for (int i = 1; i < n; i++) sp(&c->body, "%s%d = %s%d; ", st, i - 1, st, i);
+    sp(&c->body, "continue;\n");
+}
+
 static void emit_insn(Ctx *c, uint64_t w, uint32_t pc) {
     char t[2048], u[2048];
     c->cur_pc = pc;
@@ -1522,6 +1544,7 @@ static void emit_insn(Ctx *c, uint64_t w, uint32_t pc) {
     }
     bool guarded = !(pr == PT && !prn);
     if (pr == PT && prn) return;  // @!pt: never executes
+    if (c->structured && flow_op(w)) { c->uses_branches = true; return; }  // (flow_end says where they go)
     if (guarded) sp(&c->body, "  if (%s) {\n", P(pr, prn));
 
 #define OPM(val, mask) ((w & (uint64_t)(mask)) == (uint64_t)(val))
@@ -1556,19 +1579,21 @@ static void emit_insn(Ctx *c, uint64_t w, uint32_t pc) {
         else sp(&c->body, "    pc = %uu; continue;\n", target);
     } else if (OPM(0xe290000000000000ull, 0xfff0000000000020ull)) {  // SSY
         c->uses_branches = true;
-        sp(&c->body, "    ssy[ssy_n++] = %uu;\n", norm_target((int64_t)pc + 8 + sbits(w, 20, 24)));
+        flow_push(c, "ssy", c->ssy_vars, norm_target((int64_t)pc + 8 + sbits(w, 20, 24)));
     } else if (OPM(0xe2a0000000000000ull, 0xfff0000000000020ull)) {  // PBK
         c->uses_branches = true;
-        sp(&c->body, "    pbk[pbk_n++] = %uu;\n", norm_target((int64_t)pc + 8 + sbits(w, 20, 24)));
+        flow_push(c, "pbk", c->pbk_vars, norm_target((int64_t)pc + 8 + sbits(w, 20, 24)));
     } else if (OPM(0xe2b0000000000000ull, 0xfff0000000000020ull)) {  // PCNT
         c->uses_branches = true;
-        sp(&c->body, "    pcnt[pcnt_n++] = %uu;\n", norm_target((int64_t)pc + 8 + sbits(w, 20, 24)));
+        uint32_t target = norm_target((int64_t)pc + 8 + sbits(w, 20, 24));
+        if (c->ssy_vars) sp(&c->body, "    pcnt0 = %uu;\n", target);  // (nothing takes it off: only the last one counts)
+        else sp(&c->body, "    pcnt[pcnt_n++] = %uu;\n", target);
     } else if (OPM(0xf0f8000000000000ull, 0xfff8000000000000ull)) {  // SYNC
-        sp(&c->body, "    pc = ssy[--ssy_n]; continue;\n");
+        flow_pop(c, "ssy", c->ssy_vars);
     } else if (OPM(0xe340000000000000ull, 0xfff0000000000000ull)) {  // BRK
-        sp(&c->body, "    pc = pbk[--pbk_n]; continue;\n");
+        flow_pop(c, "pbk", c->pbk_vars);
     } else if (OPM(0xe350000000000000ull, 0xfff0000000000000ull)) {  // CONT
-        sp(&c->body, "    pc = pcnt[pcnt_n - 1]; continue;\n");
+        sp(&c->body, c->ssy_vars ? "    pc = pcnt0; continue;\n" : "    pc = pcnt[pcnt_n - 1]; continue;\n");
     } else if (OPM(0xf0f0000000000000ull, 0xfff8000000000000ull) || OPM(0x50b0000000000000ull, 0xfff8000000000000ull) ||
                OPM(0xef98000000000000ull, 0xfff8000000000000ull)) {
         // DEPBAR / NOP / MEMBAR
@@ -2322,7 +2347,21 @@ static void emit_insn(Ctx *c, uint64_t w, uint32_t pc) {
         else sprintf(addr, "(%s + %du)", R(a), (uint32_t)off);
         int nw = size == 5 ? 2 : size >= 6 ? 4 : 1;
         sp(&c->body, "    { uint la = %s;\n", addr);
-        if (!store) {
+        if (c->lmem_vars) {  // (the address is the constant off: the word's own variable)
+            int m = c->lmem_words - 1, at = (int)((uint32_t)off >> 2);
+            if (size < 4) {
+                static const char *const ext[] = {"(v >> sh) & 0xFFu", "uint(int(char((v >> sh) & 0xFFu)))", "(v >> sh) & 0xFFFFu",
+                                                  "uint(int(short((v >> sh) & 0xFFFFu)))"};
+                uint32_t k = size < 2 ? 0xFFu : 0xFFFFu;
+                if (store) sp(&c->body, "      uint sh = (la & 3u) * 8u; lmem%d = (lmem%d & ~(0x%xu << sh)) | ((%s & 0x%xu) << sh);\n", at & m, at & m, k, R(d), k);
+                else if (d != RZ) { c->reg_used[d] = 1; sp(&c->body, "      uint v = lmem%d; uint sh = (la & 3u) * 8u; r%d = %s;\n", at & m, d, ext[size]); }
+            } else {
+                for (int k = 0; k < nw; k++) {
+                    if (store) sp(&c->body, "      lmem%d = %s;\n", (at + k) & m, R(d == RZ ? RZ : d + k));
+                    else if (d != RZ && d + k < RZ) { c->reg_used[d + k] = 1; sp(&c->body, "      r%d = lmem%d;\n", d + k, (at + k) & m); }
+                }
+            }
+        } else if (!store) {
             if (size < 4) {
                 static const char *const ext[] = {"(v >> sh) & 0xFFu", "uint(int(char((v >> sh) & 0xFFu)))", "(v >> sh) & 0xFFFFu",
                                                   "uint(int(short((v >> sh) & 0xFFFFu)))"};
@@ -2888,12 +2927,22 @@ static ShaderInfo *glsl_finish(Ctx *c, bool any_branch, bool dbg) {
     for (int i = 0; i < 7; i++)
         if (c->pred_used[i]) sp(&s, "  bool p%d = false;\n", i);
     if (c->uses_cc) sp(&s, "  uint cc = 0u; bool ccz = false, ccs = false;\n");
-    if (c->uses_local) sp(&s, "  uint lmem[%d]; for (int li_ = 0; li_ < %d; li_++) lmem[li_] = 0u;\n", c->lmem_words, c->lmem_words);
+    if (c->uses_local && c->lmem_vars) {
+        for (int i = 0; i < c->lmem_words; i++) sp(&s, "  uint lmem%d = 0u;\n", i);
+    } else if (c->uses_local)
+        sp(&s, "  uint lmem[%d]; for (int li_ = 0; li_ < %d; li_++) lmem[li_] = 0u;\n", c->lmem_words, c->lmem_words);
     if (c->uses_local && getenv("LARECOMP_LOG_LMEM"))
         fprintf(stderr, "[lmem] stage %d: %d words of local memory\n", stage, c->lmem_words);
     if (dbg) sp(&s, maxwell_dbg_pc == 0xffffffffu ? "  float dbgv = 1.0f;\n" : "  float dbgv = -1.0f;\n");
-    if (any_branch) {
-        sp(&s, "  uint pc = 8u; uint ssy[16]; uint ssy_n = 0u; uint pbk[16]; uint pbk_n = 0u; uint pcnt[16]; uint pcnt_n = 0u;\n");
+    if (c->structured) {
+        sp(&s, "%s", body.buf ? body.buf : "");
+    } else if (any_branch) {
+        if (c->ssy_vars) {
+            sp(&s, "  uint pc = 8u, pcnt0 = 0u;\n");
+            for (int i = 0; i < c->ssy_vars; i++) sp(&s, "  uint ssy%d = 0u;\n", i);
+            for (int i = 0; i < c->pbk_vars; i++) sp(&s, "  uint pbk%d = 0u;\n", i);
+        } else
+            sp(&s, "  uint pc = 8u; uint ssy[16]; uint ssy_n = 0u; uint pbk[16]; uint pbk_n = 0u; uint pcnt[16]; uint pcnt_n = 0u;\n");
         sp(&s, "  bool exit_now = false;\n");
         sp(&s, "  for (uint guard = 0u; guard < 100000u; guard++) {\n  switch (pc) {\n");
         sp(&s, "%s", body.buf ? body.buf : "");
@@ -3009,6 +3058,320 @@ static bool brx_table_labels(const uint8_t *code, size_t i, size_t end, const ui
     return n > 0;
 }
 
+// (SMRPG Android) How deep the SSY and PBK stacks of a program with branches get, so that GLSL keeps them in that many
+// variables. As arrays with an index that changes (ssy[16]) the Adreno puts them in the GPU's private memory, and its
+// driver sets aside 24 MB of it for every pipeline that needs any: 309 of the 778 prepared at the start, 7.4 GB, and
+// Android closed the game for lack of memory. Every path is followed with the targets it really has on its stacks, so
+// the depth is exact. False (arrays as before): an indirect branch or a call, a pop of an empty stack, deeper than
+// FLOW_DEPTH or too many different states. LARECOMP_FLOW_ARRAYS=1: always arrays.
+static _Thread_local bool flow_machine;  // (this translation: the state machine, flow_text couldn't)
+#define FLOW_DEPTH 8
+#define FLOW_STATES 4096
+typedef struct { uint32_t at; uint8_t ns, nb; uint32_t s[FLOW_DEPTH], b[FLOW_DEPTH], cont; } FlowState;
+static bool flow_visit(FlowState *seen, int *n, const FlowState *st) {  // false: no room. (seen doubles as the work list)
+    for (int i = 0; i < *n; i++)
+        if (!memcmp(&seen[i], st, sizeof *st)) return true;
+    if (*n == FLOW_STATES) return false;
+    seen[(*n)++] = *st;
+    return true;
+}
+// pops[i]: where the SYNC / BRK / CONT at instruction i goes (0: never reached, ~0u: not always to the same place).
+static bool flow_depth(const uint64_t *code, size_t end, int *ssy, int *pbk, uint32_t *pops) {
+    static int arrays = -1;
+    if (arrays < 0) arrays = getenv("LARECOMP_FLOW_ARRAYS") && atoi(getenv("LARECOMP_FLOW_ARRAYS")) != 0;
+    *ssy = *pbk = 0;
+    if (arrays) return false;
+    FlowState *seen = calloc(FLOW_STATES, sizeof *seen);
+    int n = 0;
+    bool ok = seen != NULL;
+    if (ok) seen[n++].at = 1;
+    for (int k = 0; ok && k < n; k++) {
+        FlowState st = seen[k];
+        for (size_t i = st.at; ok && i < end; i++) {
+            if (i % 4 == 0) continue;
+            uint64_t w = code[i], t12 = w & 0xfff0000000000000ull;
+            bool sync = (w & 0xfff8000000000000ull) == 0xf0f8000000000000ull;
+            bool bra = t12 == 0xe240000000000000ull, push = t12 == 0xe290000000000000ull || t12 == 0xe2a0000000000000ull || t12 == 0xe2b0000000000000ull;
+            int pr = push ? PT : (int)bits(w, 16, 4);  // (SSY, PBK and PCNT take no predicate: emit_insn)
+            if (pr == 15) continue;                    // (!PT: never)
+            bool always = pr == PT;
+            if (t12 == 0xe250000000000000ull || t12 == 0xe260000000000000ull || t12 == 0xe320000000000000ull ||
+                ((bra || push) && bits(w, 5, 1))) {  // BRX, CAL, RET, a target in a constant
+                ok = false;
+            } else if (t12 == 0xe300000000000000ull) {  // EXIT (with a condition: maybe)
+                if (always && bits(w, 0, 5) == 15) break;
+            } else if (bra || sync || t12 == 0xe340000000000000ull || t12 == 0xe350000000000000ull) {
+                FlowState to = st;  // (BRK and SYNC take the target off; CONT doesn't)
+                if (bra) to.at = norm_target((int64_t)i * 8 + 8 + sbits(w, 20, 24)) / 8;
+                else if (sync) { if (!to.ns) ok = false; else { to.at = to.s[--to.ns]; to.s[to.ns] = 0; } }
+                else if (t12 == 0xe340000000000000ull) { if (!to.nb) ok = false; else { to.at = to.b[--to.nb]; to.b[to.nb] = 0; } }
+                else { if (!to.cont) ok = false; to.at = to.cont; }
+                if (!bra) pops[i] = !pops[i] || pops[i] == to.at ? to.at : ~0u;
+                if (ok && to.at < end) ok = to.at && flow_visit(seen, &n, &to);
+                if (always && (!bra || bits(w, 0, 5) == 15)) break;
+            } else if (push) {
+                uint32_t to = norm_target((int64_t)i * 8 + 8 + sbits(w, 20, 24)) / 8;
+                if (t12 == 0xe290000000000000ull) { if (st.ns == FLOW_DEPTH) ok = false; else st.s[st.ns++] = to; }
+                else if (t12 == 0xe2a0000000000000ull) { if (st.nb == FLOW_DEPTH) ok = false; else st.b[st.nb++] = to; }
+                else st.cont = to;
+                if (st.ns > *ssy) *ssy = st.ns;
+                if (st.nb > *pbk) *pbk = st.nb;
+            }
+        }
+    }
+    free(seen);
+    if (ok && !*ssy) *ssy = 1;  // (0 says arrays)
+    if (ok && !*pbk) *pbk = 1;
+    if (!ok) *ssy = *pbk = 0;
+    return ok;
+}
+
+// (SMRPG Android) The program's branches as if / else and loops instead of the `switch (pc)` in a loop, whose registers
+// are all alive all the time: the Adreno's compiler ran out of them and spilled to the GPU's private memory, 24 MB for
+// each pipeline (see flow_depth). K. Ramsey, "Beyond Relooper" (ICFP 2022): the dominator tree says what goes inside
+// what, and a block reached from several places follows the construct that holds all of them. GLSL's break only leaves
+// the innermost construct: a jump further out leaves its target in `br` and each construct it leaves passes it on.
+// False: an irreducible program (the state machine, as before).
+typedef struct {
+    const char *text;  // the block's code
+    size_t len;
+    char cond[64];     // "": always to t
+    int t, f;          // the next block with the condition / without it; n (the number of blocks) is the program's end
+} FlowBlk;
+typedef struct { bool loop, real; int node, next; } FlowFrame;
+#define FLOW_BLKS 256
+typedef struct {
+    const FlowBlk *b;
+    int n;                                        // blocks; node n is the end
+    int rpo[FLOW_BLKS + 1], order[FLOW_BLKS + 1], norder;
+    int idom[FLOW_BLKS + 1], up[FLOW_BLKS + 1];   // immediate dominator; the node it's placed under
+    uint8_t in[FLOW_BLKS + 1][(FLOW_BLKS + 8) / 8];  // in[h]: the nodes of the loop with header h
+    bool header[FLOW_BLKS + 1], merge[FLOW_BLKS + 1], wrap[FLOW_BLKS + 1];
+    FlowFrame fr[2 * FLOW_BLKS + 4];
+    int nfr, loops;
+    bool bad, again, uses_br;
+    Str o;
+} Flow;
+#define FLOW_IN(F, h, x) ((F)->in[h][(x) >> 3] >> ((x) & 7) & 1)
+static int flow_dom(const Flow *F, int a, int b) {  // the nearest common dominator
+    while (a != b) {
+        while (F->rpo[a] > F->rpo[b]) a = F->idom[a];
+        while (F->rpo[b] > F->rpo[a]) b = F->idom[b];
+    }
+    return a;
+}
+static int flow_succ(const Flow *F, int x, int k) {  // -1: none
+    if (x == F->n) return -1;
+    return k == 0 ? F->b[x].t : F->b[x].cond[0] ? F->b[x].f : -1;
+}
+static void flow_gen(Flow *F, int x, int follow);
+// the jump to node t, from where falling off the end gets to node follow
+static void flow_jump(Flow *F, int t, int follow) {
+    if (t == follow) return;
+    int i = F->nfr - 1;
+    bool inner = true;
+    for (; i >= 0; i--) {
+        FlowFrame *f = &F->fr[i];
+        if (f->loop && (f->node == t || f->next == t)) {
+            if (inner) sp(&F->o, f->node == t ? "    continue;\n" : "    break;\n");
+            break;
+        }
+        if (!f->loop && f->node == t) {
+            if (!f->real) { F->wrap[t] = F->again = true; return; }
+            if (inner) sp(&F->o, "    break;\n");
+            break;
+        }
+        if (f->real) inner = false;
+    }
+    if (i < 0) { F->bad = true; return; }
+    if (!inner) { sp(&F->o, "    br = %uu; break;\n", (unsigned)t + 1); F->uses_br = true; }
+}
+static void flow_edge(Flow *F, int x, int t, int follow) {
+    if (!F->merge[t] && F->up[t] == x && F->rpo[t] > F->rpo[x]) flow_gen(F, t, follow);
+    else flow_jump(F, t, follow);
+}
+// after a construct whose code is o[from..]: the jumps that left it on their way further out
+static void flow_pass(Flow *F, size_t from, int landed) {
+    for (int t = 0; t <= F->n; t++) {
+        char mark[32];
+        snprintf(mark, sizeof mark, "br = %uu; break;", (unsigned)t + 1);
+        if (t == landed || !F->o.buf || !strstr(F->o.buf + from, mark)) continue;
+        int i = F->nfr - 1;
+        while (i >= 0 && !F->fr[i].real) {  // (a virtual block: the jump needs it real)
+            if (!F->fr[i].loop && F->fr[i].node == t) { F->wrap[t] = F->again = true; return; }
+            i--;
+        }
+        if (i < 0) { F->bad = true; return; }
+        FlowFrame *f = &F->fr[i];
+        if (f->loop && f->node == t) sp(&F->o, "    if (br == %uu) { br = 0u; continue; }\n", (unsigned)t + 1);
+        else if (f->loop ? f->next == t : f->node == t) sp(&F->o, "    if (br == %uu) { br = 0u; break; }\n", (unsigned)t + 1);
+        else sp(&F->o, "    if (br == %uu) { br = %uu; break; }\n", (unsigned)t + 1, (unsigned)t + 1);
+    }
+}
+static void flow_core(Flow *F, int x, int follow) {  // the block and what it alone leads to
+    if (x == F->n) return;
+    const FlowBlk *b = &F->b[x];
+    if (b->len) sp(&F->o, "%.*s", (int)b->len, b->text);
+    if (!b->cond[0] || b->t == b->f) { flow_edge(F, x, b->t, follow); return; }
+    sp(&F->o, "  if (%s) {\n", b->cond);
+    size_t at = F->o.len;
+    flow_edge(F, x, b->t, follow);
+    bool none = F->o.len == at;
+    sp(&F->o, "  } else {\n");
+    size_t at2 = F->o.len;
+    flow_edge(F, x, b->f, follow);
+    if (F->o.len == at2) { F->o.len = at2 - strlen("  } else {\n"); F->o.buf[F->o.len] = 0; }
+    else if (none) {  // (only the other side has code)
+        size_t len = F->o.len - at2;
+        char *side = malloc(len + 1);
+        memcpy(side, F->o.buf + at2, len + 1);
+        F->o.len = at - strlen("  if () {\n") - strlen(b->cond);
+        sp(&F->o, "  if (!(%s)) {\n%s", b->cond, side);
+        free(side);
+    }
+    sp(&F->o, "  }\n");
+}
+// x's chain: its core, then in order the nodes ys[0..ny) that follow it
+static void flow_chain(Flow *F, int x, const int *ys, int ny, int follow, bool loop) {
+    if (F->bad) return;
+    if (ny) {  // (the last one's frame is the outermost)
+        int y = ys[ny - 1];
+        bool real = F->wrap[y];
+        size_t from = F->o.len;
+        if (real) sp(&F->o, "  do {\n");
+        F->fr[F->nfr++] = (FlowFrame){false, real, y, y};
+        flow_chain(F, x, ys, ny - 1, y, loop);
+        F->nfr--;
+        if (real) { sp(&F->o, "  } while (false);\n"); flow_pass(F, from, y); }
+        flow_gen(F, y, follow);
+        return;
+    }
+    if (!loop) { flow_core(F, x, follow); return; }
+    int in[FLOW_BLKS + 1], nin = 0, g = F->loops++;
+    for (int k = 0; k < F->norder; k++) {
+        int c = F->order[k];
+        if (c != x && F->up[c] == x && F->merge[c] && FLOW_IN(F, x, c)) in[nin++] = c;
+    }
+    size_t from = F->o.len;
+    sp(&F->o, "  for (uint guard%d = 0u; guard%d < 100000u; guard%d++) {\n", g, g, g);
+    F->fr[F->nfr++] = (FlowFrame){true, true, x, follow};
+    flow_chain(F, x, in, nin, x, false);
+    F->nfr--;
+    sp(&F->o, "  }\n");
+    flow_pass(F, from, follow);
+}
+static void flow_gen(Flow *F, int x, int follow) {
+    int ys[FLOW_BLKS + 1], n = 0;
+    for (int k = 0; k < F->norder; k++) {
+        int c = F->order[k];
+        if (c != x && c != 0 && F->up[c] == x && F->merge[c] && !(F->header[x] && FLOW_IN(F, x, c))) ys[n++] = c;
+    }
+    flow_chain(F, x, ys, n, follow, F->header[x]);
+}
+static bool flow_text(const FlowBlk *b, int n, Str *out) {
+    if (n < 1 || n > FLOW_BLKS) return false;
+    Flow *F = calloc(1, sizeof *F);
+    F->b = b;
+    F->n = n;
+    // reverse postorder of what is reached
+    int stack[FLOW_BLKS + 1], next[FLOW_BLKS + 1], top = 0, post[FLOW_BLKS + 1], np = 0;
+    bool seen[FLOW_BLKS + 1] = {false};
+    stack[0] = 0; next[0] = 0; seen[0] = true;
+    while (top >= 0) {
+        int x = stack[top], t = next[top] < 2 ? flow_succ(F, x, next[top]) : -1;
+        if (next[top]++ >= 2) { post[np++] = x; top--; continue; }
+        if (t >= 0 && !seen[t]) { seen[t] = true; stack[++top] = t; next[top] = 0; }
+    }
+    bool ok = seen[n];  // (a program that never ends: as before)
+    for (int i = np - 1; i >= 0; i--)
+        if (post[i] != n) F->order[F->norder++] = post[i];
+    F->order[F->norder++] = n;  // (the end, always last)
+    for (int i = 0; i <= n; i++) F->rpo[i] = -1, F->idom[i] = -1;
+    for (int i = 0; i < F->norder; i++) F->rpo[F->order[i]] = i;
+    // dominators (Cooper, Harvey, Kennedy)
+    F->idom[0] = 0;
+    for (bool ch = ok; ch;) {
+        ch = false;
+        for (int i = 1; i < F->norder; i++) {
+            int x = F->order[i], d = -1;
+            for (int j = 0; j < F->norder; j++) {
+                int p = F->order[j];
+                if (F->idom[p] < 0 || (flow_succ(F, p, 0) != x && flow_succ(F, p, 1) != x)) continue;
+                d = d < 0 ? p : flow_dom(F, d, p);
+            }
+            if (d != F->idom[x]) { F->idom[x] = d; ch = true; }
+        }
+    }
+    // loops: a jump back must go to a dominator
+    int indeg[FLOW_BLKS + 1] = {0};
+    for (int i = 0; ok && i < F->norder; i++) {
+        int p = F->order[i];
+        for (int k = 0; ok && k < 2; k++) {
+            int x = flow_succ(F, p, k);
+            if (x < 0 || (k && x == flow_succ(F, p, 0))) continue;
+            if (F->rpo[x] > F->rpo[p]) { indeg[x]++; continue; }
+            if (flow_dom(F, p, x) != x) { ok = false; break; }
+            F->header[x] = true;
+            F->in[x][x >> 3] |= 1 << (x & 7);
+            int todo[FLOW_BLKS + 1], nt = 0;
+            if (!FLOW_IN(F, x, p)) { F->in[x][p >> 3] |= 1 << (p & 7); todo[nt++] = p; }
+            while (nt) {
+                int q = todo[--nt];
+                for (int j = 0; j < F->norder; j++) {
+                    int w = F->order[j];
+                    if ((flow_succ(F, w, 0) == q || flow_succ(F, w, 1) == q) && !FLOW_IN(F, x, w)) {
+                        F->in[x][w >> 3] |= 1 << (w & 7);
+                        todo[nt++] = w;
+                    }
+                }
+            }
+        }
+    }
+    for (int i = 1; ok && i < F->norder; i++) {  // where each node goes: what leaves a loop, after the loop
+        int x = F->order[i];
+        F->up[x] = F->idom[x];
+        F->merge[x] = indeg[x] > 1;
+        for (int h = F->idom[x];; h = F->idom[h]) {
+            if (F->header[h] && FLOW_IN(F, h, F->up[x]) && !FLOW_IN(F, h, x)) { F->up[x] = h; F->merge[x] = true; }
+            if (h == 0) break;
+        }
+    }
+    F->up[n] = 0;
+    F->merge[n] = true;
+    F->up[0] = -1;
+    for (int tries = 0; ok && tries <= n + 2; tries++) {
+        F->again = F->bad = F->uses_br = false;
+        F->o.len = 0;
+        F->nfr = F->loops = 0;
+        flow_gen(F, 0, -1);
+        if (F->bad && !F->again) ok = false;
+        if (!F->again) break;
+        if (tries == n + 2) ok = false;
+    }
+    if (ok) {
+        if (F->uses_br) sp(out, "  uint br = 0u;\n");
+        sp(out, "%s", F->o.buf ? F->o.buf : "");
+    }
+    free(F->o.buf);
+    free(F);
+    return ok;
+}
+
+// The instruction at pc ends block b, if it's a branch or the EXIT: b->cond and b->t (1 + the instruction it goes to)
+static void flow_end(Ctx *c, uint64_t w, uint32_t pc, uint32_t pop, size_t end, FlowBlk *b) {
+    uint32_t t = (uint32_t)(w >> 52);
+    int pr = (int)bits(w, 16, 3);
+    bool prn = bits(w, 19, 1);
+    if (!flow_op(w) || t == 0xe29 || t == 0xe2a || t == 0xe2b || (pr == PT && prn)) return;
+    const char *cc = t == 0xe24 ? cc_cond(c, (int)bits(w, 0, 5), true) : t == 0xe30 ? cc_cond(c, (int)bits(w, 0, 5), false) : "true";
+    if (!cc) return;  // (an EXIT that never happens)
+    bool some = strcmp(cc, "true") != 0;
+    if (pr != PT && some) snprintf(b->cond, sizeof b->cond, "(%s) && (%s)", P(pr, prn), cc);
+    else if (pr != PT || some) snprintf(b->cond, sizeof b->cond, "%s", pr != PT ? P(pr, prn) : cc);
+    uint32_t to = t == 0xe24 ? norm_target((int64_t)pc + 8 + sbits(w, 20, 24)) / 8 : t == 0xe30 ? (uint32_t)end : pop;
+    b->t = 1 + (int)(to < end && to ? to : end);
+}
+
 ShaderInfo *maxwell_translate(const uint8_t *blob, size_t max_size, int stage, const ShaderKey *key) {
     ShaderInfo *info = calloc(1, sizeof *info);
     info->stage = stage;
@@ -3102,6 +3465,31 @@ ShaderInfo *maxwell_translate(const uint8_t *blob, size_t max_size, int stage, c
             any_branch = true;
         (void)is_branch_target_op;
     }
+    // (SMRPG Android) no arrays where variables do (flow_depth): the branch stacks, and the local memory when every LDL /
+    // STL has a constant address
+    uint32_t *pops = calloc(end + 4, sizeof *pops);
+    FlowBlk *blks = NULL;
+    size_t *blk_at = NULL;
+    int nblk = 0, *blk_of = NULL;
+    if (c->glsl && any_branch && flow_depth((const uint64_t *)code, end, &c->ssy_vars, &c->pbk_vars, pops)) {
+        static int machine = -1;
+        if (machine < 0) machine = getenv("LARECOMP_FLOW_SWITCH") && atoi(getenv("LARECOMP_FLOW_SWITCH")) != 0;
+        c->structured = !machine && !flow_machine;
+        for (size_t i = 0; i < end; i++)
+            if (i % 4 && (pops[i] == ~0u || (pops[i] && pops[i] < end && !label[pops[i]]))) c->structured = false;
+    }
+    if (c->structured) {  // (the blocks: from each label, and after each branch)
+        blks = calloc(end + 1, sizeof *blks);
+        blk_at = calloc(end + 2, sizeof *blk_at);
+        blk_of = calloc(end + 4, sizeof *blk_of);
+    }
+    c->lmem_vars = c->glsl && c->lmem_words <= 32 && !(getenv("LARECOMP_FLOW_ARRAYS") && atoi(getenv("LARECOMP_FLOW_ARRAYS")) != 0);
+    for (size_t i = 0; c->lmem_vars && i < end; i++) {
+        uint64_t w = ((const uint64_t *)code)[i];
+        if (i % 4 && ((w & 0xfff8000000000000ull) == 0xef40000000000000ull || (w & 0xfff8000000000000ull) == 0xef50000000000000ull) &&
+            (int)bits(w, 8, 8) != RZ)
+            c->lmem_vars = false;
+    }
     // translate
     bool dbg = maxwell_dbg_code && blob == maxwell_dbg_code && stage == STAGE_FRAGMENT;
     static int annotate = -1;
@@ -3110,7 +3498,15 @@ ShaderInfo *maxwell_translate(const uint8_t *blob, size_t max_size, int stage, c
     for (size_t i = 0; i < end && !c->fail; i++) {
         if (i % 4 == 0) continue;
         uint32_t pc = (uint32_t)(i * 8);
-        if (any_branch && label[i]) sp(&c->body, "  case %uu:\n", pc);
+        if (c->structured) {
+            FlowBlk *b = nblk ? &blks[nblk - 1] : NULL;
+            if (!b || label[i] || b->t) {  // (t, while translating: 1 + the instruction it goes to; 0, still open)
+                if (b && !b->t) b->t = 1 + (int)i;
+                blk_at[nblk++] = c->body.len;
+            }
+            blk_of[i] = nblk;
+            flow_end(c, ((const uint64_t *)code)[i], pc, pops[i], end, &blks[nblk - 1]);
+        } else if (any_branch && label[i]) sp(&c->body, "  case %uu:\n", pc);
         if (annotate) sp(&c->body, "    // pc %x: %016llx\n", pc, (unsigned long long)((const uint64_t *)code)[i]);
         emit_insn(c, ((const uint64_t *)code)[i], pc);
         light_tiles_fix(c, (const uint64_t *)code, end, pc);
@@ -3122,6 +3518,30 @@ ShaderInfo *maxwell_translate(const uint8_t *blob, size_t max_size, int stage, c
         }
         info->num_insts++;
     }
+    if (c->structured && !c->fail) {
+        blk_at[nblk] = c->body.len;
+        for (int i = 0; i < nblk; i++) {
+            FlowBlk *b = &blks[i];
+            b->text = c->body.buf ? c->body.buf + blk_at[i] : "";
+            b->len = blk_at[i + 1] - blk_at[i];
+            // (f: the next block, where a conditional branch that isn't taken goes)
+            b->f = i + 1;
+            b->t = !b->t || (size_t)b->t - 1 >= end || !blk_of[b->t - 1] ? nblk : blk_of[b->t - 1] - 1;
+        }
+        Str text = {0};
+        if (flow_text(blks, nblk, &text)) {
+            free(c->body.buf);
+            c->body = text;
+        } else {  // (again, with the state machine)
+            free(text.buf); free(blks); free(blk_at); free(blk_of); free(pops); free(label);
+            free(c->body.buf); free(c); free(info);
+            flow_machine = true;
+            info = maxwell_translate(blob, max_size, stage, key);
+            flow_machine = false;
+            return info;
+        }
+    }
+    free(blks); free(blk_at); free(blk_of); free(pops);
     free(label);
     // (MSL: more textures than sampler slots take a slot table, at a buffer index the vertex stage's streams use)
     if (!c->glsl && stage == STAGE_VERTEX && info->ntex > MSL_MAX_SAMPLERS)

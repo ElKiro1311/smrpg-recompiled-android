@@ -6,6 +6,23 @@ this version (tools/android/apk.sh: versionName; versionCode = x*10000 + y*100 +
 Base: the Windows port 0.48.0-beta (https://github.com/ElKiro1311/smrpg-recompiled; CHANGELOG.txt has its history up to
 there).
 
+0.17.1-alpha (2026-12-17) — The game takes 1 GB of graphics memory instead of 8, so Android no longer runs out of it
+  1. On the AYN Thor the game took 8.1 GB of graphics memory within three seconds of starting, and Android could close it
+     without a word when the device ran out of memory (it happened twice in our tests). It now takes
+     1 GB: 9.6 GB of the device's 14.8 stay free, where 2.7 did.
+     The game's shader programs with branches were translated to a loop around a `switch`, with their return addresses in
+     arrays. Qualcomm's compiler needed the GPU's private memory for that, and its driver sets 24 MB aside for each
+     pipeline that uses any: 309 of the 778 prepared at the start. They are now translated to plain if / else and loops
+     (flow_text in runtime/nvn/maxwell/translate.c), and 14 pipelines still need it. A program whose branches can't be
+     written that way keeps the old form, with variables instead of arrays; none of the 430 we have seen does.
+     LARECOMP_FLOW_SWITCH=1 and LARECOMP_FLOW_ARRAYS=1 (env.txt) bring the old forms back, to compare.
+  2. The first start after updating builds the game's shaders again, which takes a few seconds. Nothing else
+     is built again.
+  Tested: tools/test_flow.sh (new) runs random branches in both forms, 540,000 runs with no differences, and the 220
+  programs of the game that have branches go through the same instructions in the same order as before. On the AYN Thor,
+  with the test app: the memory above, on the title screen; and walking and a battle at 1080p, with the second screen's
+  panel and without it, look the same as in 0.17.0 and run at the same 60 FPS, with the same few slower moments.
+
 0.17.0-alpha (2026-12-17) — Play on both screens of handhelds such as the AYN Thor
   1. Dual-screen mode, for devices with two screens of their own. The game stays on the top screen and the other one
      shows, with the game's own words and names: the party (HP, level, gear, stats, EXP to the next level), the enemies
