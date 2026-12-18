@@ -6,6 +6,16 @@ this version (tools/android/apk.sh: versionName; versionCode = x*10000 + y*100 +
 Base: the Windows port 0.48.0-beta (https://github.com/ElKiro1311/smrpg-recompiled; CHANGELOG.txt has its history up to
 there).
 
+0.17.2-alpha (2026-12-17) — The Equip menu's list of weapons and armour shows whole again
+  1. A player's report, seen on the AYN Thor: in the Equip menu the list of items to choose from came out broken (only
+     squares and half-cut rows, different every frame, or nothing at all), while the stats beside it changed as they
+     should. The game draws that list inside a mask, with the stencil test. Set as dynamic state
+     (VK_DYNAMIC_STATE_STENCIL_TEST_ENABLE and STENCIL_OP), Qualcomm's driver applied that test in blocks that changed
+     every frame. On Qualcomm GPUs the stencil test and its operations now go inside each pipeline, like the depth test
+     since 0.13.0 (g_dyn_sten in runtime/nvn/vulkan/exec.c); its masks and reference stay dynamic. Other GPUs keep
+     the dynamic state. LARECOMP_VK_DYN_STENCIL=0|1 (env.txt) chooses, to compare.
+  2. Updating from 0.16.0 or newer changes nothing else: no shaders or game code are built again.
+
 0.17.1-alpha (2026-12-17) — The game takes 1 GB of graphics memory instead of 8, so Android no longer runs out of it
   1. On the AYN Thor the game took 8.1 GB of graphics memory within three seconds of starting, and Android could close it
      without a word when the device ran out of memory (it happened twice in our tests). It now takes

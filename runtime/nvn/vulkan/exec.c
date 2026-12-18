@@ -2254,7 +2254,12 @@ static const VkDynamicState DYN[] = {
 // LARECOMP_VK_DYN_DBE / LARECOMP_VK_DYN_DEPTH = 0|1 to choose. (Prepared pipelines, shader_prep.c, carry the depth
 // state in their ShaderRec since 0.8.1-alfa: zs, the same as draw_'s dsk; older lines, without it, are not prepared
 // with g_dyn_depth = 0: they would not match the game's.)
-static int g_dyn_dbe = 1, g_dyn_depth = 1;
+// - (0.17.2) with VK_DYNAMIC_STATE_STENCIL_TEST_ENABLE / STENCIL_OP, the stencil test of Unity's UI masks failed in
+//   blocks that changed every frame: the equipment list of the Equip menu came out as squares and half-cut rows (a
+//   player's report, seen on the Thor). With the stencil test and its operations baked into the pipeline the list is
+//   whole, as with no stencil test at all (LARECOMP_VK_NO_STENCIL=1, a test switch). g_dyn_sten = 0: on Qualcomm by
+//   default; LARECOMP_VK_DYN_STENCIL = 0|1 to choose. The masks and the reference stay dynamic (Vulkan 1.0 states).
+static int g_dyn_dbe = 1, g_dyn_depth = 1, g_dyn_sten = 1;
 static pthread_once_t dyn_once = PTHREAD_ONCE_INIT;
 static void dyn_flags_once(void) {
     int qcom = g_vk.props.vendorID == 0x5143;
@@ -2262,9 +2267,11 @@ static void dyn_flags_once(void) {
     g_dyn_depth = e && *e ? atoi(e) != 0 : !qcom;
     e = getenv("LARECOMP_VK_DYN_DBE");
     g_dyn_dbe = e && *e ? atoi(e) != 0 : !qcom;
-    if (!g_dyn_dbe || !g_dyn_depth)
-        LOG("[vk] dynamic states: bias %s, depth %s\n", g_dyn_dbe ? "dynamic" : "always on in the pipeline",
-            g_dyn_depth ? "dynamic" : "fixed in the pipeline");
+    e = getenv("LARECOMP_VK_DYN_STENCIL");
+    g_dyn_sten = e && *e ? atoi(e) != 0 : !qcom;
+    if (!g_dyn_dbe || !g_dyn_depth || !g_dyn_sten)
+        LOG("[vk] dynamic states: bias %s, depth %s, stencil test %s\n", g_dyn_dbe ? "dynamic" : "always on in the pipeline",
+            g_dyn_depth ? "dynamic" : "fixed in the pipeline", g_dyn_sten ? "dynamic" : "fixed in the pipeline");
 }
 // (once, after creating the device; pipelines are also built on worker threads: pthread_once)
 static inline void dyn_flags_init(void) { pthread_once(&dyn_once, dyn_flags_once); }
@@ -2278,6 +2285,7 @@ static uint32_t dyn_list(VkDynamicState *out) {
         if (!g_dyn_depth && (d == VK_DYNAMIC_STATE_DEPTH_TEST_ENABLE || d == VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE ||
                              d == VK_DYNAMIC_STATE_DEPTH_COMPARE_OP))
             continue;
+        if (!g_dyn_sten && (d == VK_DYNAMIC_STATE_STENCIL_TEST_ENABLE || d == VK_DYNAMIC_STATE_STENCIL_OP)) continue;
         out[n++] = d;
     }
     return n;
@@ -2301,9 +2309,11 @@ static void dyn_defaults(VkCommandBuffer cb) {
         rec_CmdSetDepthWriteEnable(cb, VK_FALSE);
         rec_CmdSetDepthCompareOp(cb, VK_COMPARE_OP_ALWAYS);
     }
-    rec_CmdSetStencilTestEnable(cb, VK_FALSE);
-    rec_CmdSetStencilOp(cb, VK_STENCIL_FACE_FRONT_AND_BACK, VK_STENCIL_OP_KEEP, VK_STENCIL_OP_KEEP, VK_STENCIL_OP_KEEP,
-                      VK_COMPARE_OP_ALWAYS);
+    if (g_dyn_sten) {
+        rec_CmdSetStencilTestEnable(cb, VK_FALSE);
+        rec_CmdSetStencilOp(cb, VK_STENCIL_FACE_FRONT_AND_BACK, VK_STENCIL_OP_KEEP, VK_STENCIL_OP_KEEP, VK_STENCIL_OP_KEEP,
+                          VK_COMPARE_OP_ALWAYS);
+    }
     rec_CmdSetPrimitiveRestartEnable(cb, VK_FALSE);
 }
 
@@ -2364,6 +2374,10 @@ static VkPipeline clear_pipeline(int index, int kind, uint32_t mask, bool depth,
         ds.depthWriteEnable = VK_TRUE;
         ds.depthCompareOp = VK_COMPARE_OP_ALWAYS;
     }
+    if (!g_dyn_sten && stencil) {  // (the stencil test baked in too: replace with the reference, through the write mask)
+        ds.stencilTestEnable = VK_TRUE;
+        ds.front = ds.back = (VkStencilOpState){VK_STENCIL_OP_KEEP, VK_STENCIL_OP_REPLACE, VK_STENCIL_OP_REPLACE, VK_COMPARE_OP_ALWAYS};
+    }
     fullscreen_vertex_dyn(dyn, &ndyn, NDYN + 1);
     VkPipelineDynamicStateCreateInfo dy = {.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
                                            .dynamicStateCount = ndyn, .pDynamicStates = dyn};
@@ -2411,9 +2425,11 @@ static void clear(int index, int kind, const void *color, uint32_t mask, bool de
     dyn_defaults(cb);
     if (depth && g_dyn_depth) { rec_CmdSetDepthTestEnable(cb, VK_TRUE); rec_CmdSetDepthWriteEnable(cb, VK_TRUE); }
     if (stencil) {
-        rec_CmdSetStencilTestEnable(cb, VK_TRUE);
-        rec_CmdSetStencilOp(cb, VK_STENCIL_FACE_FRONT_AND_BACK, VK_STENCIL_OP_KEEP, VK_STENCIL_OP_REPLACE, VK_STENCIL_OP_REPLACE,
-                          VK_COMPARE_OP_ALWAYS);
+        if (g_dyn_sten) {
+            rec_CmdSetStencilTestEnable(cb, VK_TRUE);
+            rec_CmdSetStencilOp(cb, VK_STENCIL_FACE_FRONT_AND_BACK, VK_STENCIL_OP_KEEP, VK_STENCIL_OP_REPLACE, VK_STENCIL_OP_REPLACE,
+                              VK_COMPARE_OP_ALWAYS);
+        }
         rec_CmdSetStencilWriteMask(cb, VK_STENCIL_FACE_FRONT_AND_BACK, smask);
         rec_CmdSetStencilReference(cb, VK_STENCIL_FACE_FRONT_AND_BACK, sval);
     }
@@ -2949,6 +2965,8 @@ typedef struct {
     uint32_t write_mask[8];
     uint8_t ds_test, ds_write, ds_op, ds_pad;  // (SMRPG Android: the depth state baked into the pipeline, g_dyn_depth =
                                                // 0; otherwise 0)
+    uint32_t st_ops[2];                        // (SMRPG Android: the stencil test baked in, g_dyn_sten = 0: per face fail,
+    uint8_t st_on, st_pad[3];                  // pass, depth fail and compare, 4 bits each - sten_pack; otherwise 0)
 } PipeKey;
 
 typedef struct { PipeKey k; uint64_t hash; VkPipeline pipe; _Atomic int state; } Pipe;  // state: 0 building, 1 ready, 2 failed
@@ -2972,6 +2990,7 @@ struct PipeMemo {
     uint32_t attrib[16], stream[16][2], rt_fmt[8];
     uint8_t blend[8][8], blend_on, a2c, cls, poly_fill;
     uint32_t dsk;  // (SMRPG Android: the key's depth state with g_dyn_depth = 0)
+    uint32_t ssk[3];  // (SMRPG Android: the key's stencil state with g_dyn_sten = 0: on, front, back)
     Pipe *pp;
     VtxLayout vl;  // the layout pipe_key_fill made from these inputs (dynamic vertex input leaves it out of pp's key)
 };
@@ -3123,7 +3142,14 @@ static void pipe_ci_fill(PipeCI *c, const PipeKey *k) {
                                                    .rasterizationSamples = (VkSampleCountFlagBits)k->samples, .alphaToCoverageEnable = k->a2c};
     c->ds = (VkPipelineDepthStencilStateCreateInfo){.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
                                                     .depthTestEnable = k->ds_test, .depthWriteEnable = k->ds_write,
-                                                    .depthCompareOp = (VkCompareOp)k->ds_op};  // (0 con g_dyn_depth)
+                                                    .depthCompareOp = (VkCompareOp)k->ds_op,  // (0 con g_dyn_depth)
+                                                    .stencilTestEnable = k->st_on};  // (0 with g_dyn_sten)
+    for (int f = 0; f < 2; f++) {
+        VkStencilOpState *o = f ? &c->ds.back : &c->ds.front;
+        uint32_t v = k->st_ops[f];
+        o->failOp = (VkStencilOp)(v & 0xF), o->passOp = (VkStencilOp)(v >> 4 & 0xF);
+        o->depthFailOp = (VkStencilOp)(v >> 8 & 0xF), o->compareOp = (VkCompareOp)(v >> 12 & 0xF);
+    }
     for (uint32_t i = 0; i < k->ncolor; i++) {
         c->cba[i].colorWriteMask = k->write_mask[i];
         if ((k->blend_on >> i) & 1) {
@@ -6828,12 +6854,38 @@ static void draw_(CmdRec *r, bool indexed) {
         else dop = tol >= 2 ? VK_COMPARE_OP_GREATER_OR_EQUAL : VK_COMPARE_OP_LESS_OR_EQUAL;
     }
     uint32_t dsk = g_dyn_depth ? 0 : 1u | (uint32_t)dt << 1 | (uint32_t)dw << 2 | (uint32_t)dop << 3;
+    // ---- stencil test (before the pipeline too: with g_dyn_sten = 0 its enable and operations go in its key)
+    bool sten = st.ds[3] && pass_stencil;
+    {   // (test) LARECOMP_VK_NO_STENCIL=1: no stencil test; LARECOMP_VK_LOG_STEN=<n>: the first n draws with it
+        static int nosten = -1, logsten = -1;
+        if (nosten < 0) nosten = getenv("LARECOMP_VK_NO_STENCIL") != NULL;
+        if (logsten < 0) logsten = getenv("LARECOMP_VK_LOG_STEN") ? atoi(getenv("LARECOMP_VK_LOG_STEN")) : 0;
+        if (st.ds[3] && logsten > 0) {
+            logsten--;
+            LOG("[sten] vs %016llx fs %016llx pass stencil %d: func %x ops %x %x %x ref %x/%x mask %x/%x vmask %x/%x\n",
+                (unsigned long long)shader_stage_hash(&st.program->stages[0]), (unsigned long long)shader_stage_hash(&st.program->stages[1]),
+                (int)pass_stencil, st.ds[4], st.ds[5], st.ds[6], st.ds[7], st.stencil_ref[0], st.stencil_ref[1], st.stencil_mask[0],
+                st.stencil_mask[1], st.stencil_vmask[0], st.stencil_vmask[1]);
+        }
+        if (nosten) sten = false;
+    }
+    uint32_t sops[2] = {0, 0};  // per face: fail, pass, depth fail, compare (4 bits each)
+    if (sten) {
+        uint32_t ops = st.ds[5] | st.ds[6] << 8 | st.ds[7] << 16;
+        for (int f = 0; f < 2; f++) {
+            uint32_t o = f ? ops >> 12 : ops;
+            sops[f] = stencil_op(o & 0xF) | stencil_op((o >> 8) & 0xF) << 4 | stencil_op((o >> 4) & 0xF) << 8 |
+                      (uint32_t)compare_fn(f ? st.ds[4] >> 4 : st.ds[4] & 0xF) << 12;
+        }
+    }
+    uint32_t ssk[3] = {!g_dyn_sten && sten, g_dyn_sten ? 0 : sops[0], g_dyn_sten ? 0 : sops[1]};
     PipeKey k;
     VtxLayout vl;  // the draw's vertex layout (on a memo hit: the memo's, made from the same inputs)
     Pipe *pp;
     if (pm && pm->pp && pm->gen == key_gen && pm->ncolor == pass_ncolor && pm->samples == pass_samples && pm->depth == pass_depth &&
         pm->stencil == pass_stencil && pm->nattrib == st.nattrib && pm->nstream == st.nstream && pm->channel_mask == in.channel_mask &&
         pm->blend_on == in.blend_on && pm->a2c == in.a2c && pm->cls == in.topo_class && pm->poly_fill == in.poly_fill && pm->dsk == dsk &&
+        !memcmp(pm->ssk, ssk, sizeof ssk) &&
         !memcmp(pm->color, pass_color, npc * sizeof pass_color[0]) && !memcmp(pm->rt_fmt, rt_fmt, sizeof rt_fmt) &&
         !memcmp(pm->attrib, st.attrib, (size_t)nat * 4) && !memcmp(pm->stream, st.stream, (size_t)nst * 8) &&
         !memcmp(pm->blend, st.blend, sizeof pm->blend)) {
@@ -6843,6 +6895,7 @@ static void draw_(CmdRec *r, bool indexed) {
     } else {
         pipe_key_fill(&k, pr, &in, pass_color, pass_ncolor, pass_depth, pass_stencil, pass_samples, &vl);
         if (!g_dyn_depth) { k.ds_test = dt; k.ds_write = dw; k.ds_op = (uint8_t)dop; }
+        if (!g_dyn_sten) { k.st_on = (uint8_t)ssk[0]; k.st_ops[0] = ssk[1]; k.st_ops[1] = ssk[2]; }
         uint64_t ph = hash_words(0xcbf29ce484222325ull, &k, sizeof k);
         if (!ph) ph = 1;
         uint32_t pslot = (uint32_t)(ph ^ (ph >> 29)) & (PIPE_TAB - 1);
@@ -6880,6 +6933,7 @@ static void draw_(CmdRec *r, bool indexed) {
             pm->nattrib = st.nattrib; pm->nstream = st.nstream; pm->channel_mask = in.channel_mask; pm->blend_on = in.blend_on;
             pm->a2c = in.a2c; pm->cls = in.topo_class; pm->poly_fill = in.poly_fill;
             pm->dsk = dsk;
+            memcpy(pm->ssk, ssk, sizeof ssk);
             memcpy(pm->color, pass_color, sizeof pm->color); memcpy(pm->rt_fmt, rt_fmt, sizeof pm->rt_fmt);
             memcpy(pm->attrib, st.attrib, sizeof pm->attrib); memcpy(pm->stream, st.stream, sizeof pm->stream);
             memcpy(pm->blend, st.blend, sizeof pm->blend);
@@ -6914,19 +6968,15 @@ static void draw_(CmdRec *r, bool indexed) {
         if (ss_need(SS_DW, ss.dw == dw)) { ss.dw = dw; rec_CmdSetDepthWriteEnable(cb, dw); }
         if (ss_need(SS_DOP, ss.dop == dop)) { ss.dop = dop; rec_CmdSetDepthCompareOp(cb, dop); }
     }
-    bool sten = st.ds[3] && pass_stencil;
-    if (ss_need(SS_STEN, ss.sten == (VkBool32)sten)) { ss.sten = sten; rec_CmdSetStencilTestEnable(cb, sten); }
+    if (g_dyn_sten && ss_need(SS_STEN, ss.sten == (VkBool32)sten)) { ss.sten = sten; rec_CmdSetStencilTestEnable(cb, sten); }
     if (sten) {
-        uint32_t ops = st.ds[5] | st.ds[6] << 8 | st.ds[7] << 16;
         for (int f = 0; f < 2; f++) {
-            uint32_t o = f ? ops >> 12 : ops;
             VkStencilFaceFlags face = f ? VK_STENCIL_FACE_BACK_BIT : VK_STENCIL_FACE_FRONT_BIT;
-            uint32_t v[7] = {stencil_op(o & 0xF), stencil_op((o >> 8) & 0xF), stencil_op((o >> 4) & 0xF),
-                             compare_fn(f ? st.ds[4] >> 4 : st.ds[4] & 0xF), st.stencil_vmask[f] & 0xFF, st.stencil_mask[f] & 0xFF,
-                             st.stencil_ref[f]};
+            uint32_t v[7] = {sops[f] & 0xF, sops[f] >> 4 & 0xF, sops[f] >> 8 & 0xF, sops[f] >> 12 & 0xF, st.stencil_vmask[f] & 0xFF,
+                             st.stencil_mask[f] & 0xFF, st.stencil_ref[f]};
             if (!ss_need(f ? SS_SFACE1 : SS_SFACE0, !memcmp(v, ss.sface[f], sizeof v))) continue;
             memcpy(ss.sface[f], v, sizeof v);
-            rec_CmdSetStencilOp(cb, face, (VkStencilOp)v[0], (VkStencilOp)v[1], (VkStencilOp)v[2], (VkCompareOp)v[3]);
+            if (g_dyn_sten) rec_CmdSetStencilOp(cb, face, (VkStencilOp)v[0], (VkStencilOp)v[1], (VkStencilOp)v[2], (VkCompareOp)v[3]);
             rec_CmdSetStencilCompareMask(cb, face, v[4]);
             rec_CmdSetStencilWriteMask(cb, face, v[5]);
             rec_CmdSetStencilReference(cb, face, v[6]);
