@@ -104,5 +104,10 @@ En las [issues de este repositorio](https://github.com/ElKiro1311/smrpg-recompil
   Allocator, Dear ImGui, SMAA, SDL3, FFmpeg (LGPL), Opus, shaderc, y para el compilador Python, Capstone, Unicorn
   (GPL 2.0: su código fuente va en cada release), LZ4, Zig y musl, cada uno con su licencia, en `third_party/` y dentro
   del APK (`assets/licenses`).
-- El código de LASRecomp y el de este port van con la licencia MIT de [`LICENSE`](LICENSE). Esa licencia no cubre
-  Super Mario RPG ni nada de Nintendo, ni lo de `third_party/`, que conserva su propia licencia.
+- La puerta de partidas de [RecompLauncher](https://github.com/elripalda/RecompLauncher), de elripalda (GPL 3.0,
+  [su licencia](tools/android/app/java/com/recomplauncher/savedoor/LICENSE)), sin cambios: deja que RecompLauncher, y
+  ninguna otra app, lea y escriba la carpeta de partidas del juego, para las partidas en la nube compartidas con el PC.
+- El código de LASRecomp y el de este port van con la licencia MIT de [`LICENSE`](LICENSE). La puerta de partidas va
+  con la GPL 3.0 y forma parte de la app, así que **el APK entero se reparte bajo la GPL 3.0**; el código propio del
+  port sigue siendo MIT, y todo el código está en este repositorio. Ninguna de estas licencias cubre Super Mario RPG ni
+  nada de Nintendo, y lo de `third_party/` conserva su propia licencia.

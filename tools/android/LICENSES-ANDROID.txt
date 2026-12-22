@@ -4,6 +4,16 @@ SMRPG Recomp for Android: what goes inside the APK, and its licenses
 None of this belongs to the game: the code and data of Super Mario RPG come from your own copy. A fan project, not
 affiliated with Nintendo or Square Enix; Super Mario RPG is a trademark of Nintendo.
 
+The license of the APK as a whole: GPL 3.0
+  The app includes RecompLauncher's save door, which is under the GPL 3.0, so the APK as a whole is distributed under
+  the GPL 3.0 (RecompSaveDoor-GPLv3-LICENSE.txt). The port's own code stays under the MIT license, and each of the
+  other parts listed here keeps its own. Source code: https://github.com/ElKiro1311/smrpg-recompiled-android
+
+RecompLauncher's save door (classes.dex)
+  com.recomplauncher.savedoor.RecompSaveDoor, by elripalda (GPL 3.0, RecompSaveDoor-GPLv3-LICENSE.txt), unchanged,
+  from https://github.com/elripalda/RecompLauncher. It lets RecompLauncher, and no other app, read and write the game's
+  save folder, for cloud saves shared with the PC.
+
 The port
   libmain.so: based on LAS Recomp (MIT license, LAS-Recomp-LICENSE.txt). Inside there are also Dear ImGui (MIT,
   DearImGui-LICENSE.txt), SMAA (MIT, SMAA-LICENSE.txt) and the shaders of Qualcomm's Snapdragon Game Super Resolution

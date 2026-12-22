@@ -1,7 +1,8 @@
 #!/bin/bash
 # tools/android/apk.sh [abi...] [--test]: build/apk/smrpg-recomp-android-<version>.apk, with the program of
 # build/android-<abi>/libmain.so (`make PLATFORM=android ABI=<abi>`) for each ABI (by default, the ones that are built:
-# x86_64 for the emulator, arm64-v8a for phones) and its libraries (../deps/<abi>, tools/android/deps.sh).
+# x86_64 for the emulator, arm64-v8a for phones) and its libraries (../deps/<abi>, tools/android/deps.sh; DEPS=<folder>
+# for a deps folder that is somewhere else, with its descargas folder next to it).
 # --test: the test app org.smrpgrecomp.android.test (the ONLY one installed on the Thor; docs/PLAN.md rule 4): the same
 # APK renamed with aapt2 --rename-manifest-package, "SMRPG Recomp TEST" and debuggable (run-as). Never installed over
 # or next to the user's org.smrpgrecomp.android.
@@ -10,6 +11,8 @@
 # (ANDROID_SDK and JDK: from the environment or from local.env, see local.env.example).
 # The version: the first "x.y.z-alpha|beta (date)" line of CHANGELOG-ANDROID.txt; its versionCode, x*10000+y*100+z.
 # Signature: ../claves/depuracion.keystore (made the first time; it does not go to the repository), or KEYSTORE=<path>.
+# APK_BASE_ONLY=1 (tools/android/test_save_door.sh): stops after step 2, with the Java in <out>/work/dex and the manifest,
+# resources and assets in <out>/work/base.apk; <out> is build/apk, or APK_OUT=<folder>.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 . tools/local_env.sh
@@ -19,7 +22,8 @@ AJAR=$(cygpath -w "$SDK/platforms/android-36/android.jar")
 JDK=${JDK:?the JDK is missing: put JDK in local.env (see local.env.example) or in the environment}
 NDKTC=${NDK:-$SDK/ndk/29.0.14206865}/toolchains/llvm/prebuilt/windows-x86_64
 PY=${PY:-build/gen-venv/Scripts/python.exe}
-SDLJ=../deps/src/SDL3-3.4.20/android-project/app/src/main/java
+DEPS=$(cygpath -u "${DEPS:-../deps}")  # (tar would take the "D:" of D:/... for a host name)
+SDLJ=$DEPS/src/SDL3-3.4.20/android-project/app/src/main/java
 w() { cygpath -w "$1"; }
 
 VN=$(sed -n 's/^\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*-[a-z]*\) .*/\1/p' CHANGELOG-ANDROID.txt | head -1)
@@ -37,20 +41,20 @@ done
 [ -n "$ABIS" ] || for a in x86_64 arm64-v8a; do [ -f "build/android-$a/libmain.so" ] && ABIS="$ABIS $a"; done
 [ -n "$ABIS" ] || { echo "apk: no build/android-<abi>/libmain.so (make PLATFORM=android ABI=...)"; exit 1; }
 
-O=build/apk
+O=${APK_OUT:-build/apk}
 W=$O/work
 rm -rf "$W" && mkdir -p "$W/classes" "$W/dex" "$W/res" "$W/assets" "$W/lib"
 
 # 1. the Java: SDL3's (its android-project) and our activity. The lists go in arrays: cygpath -w gives absolute paths
 # (because of the "..") and the folder may have spaces. core-lambda-stubs.jar: what javac needs for lambdas, which
-# android.jar lacks (d8 turns them into plain classes).
-list_w() { local f; while IFS= read -r -d '' f; do printf '%s\0' "$(w "$f")"; done; }
-mapfile -d '' JAVAS < <(find "$SDLJ" tools/android/app/java -name '*.java' -print0 | list_w)
-"$JDK/bin/javac.exe" -source 8 -target 8 -bootclasspath "$AJAR" -classpath "$(w "$BT/core-lambda-stubs.jar")" \
-    -nowarn -Xlint:-options -encoding UTF-8 -d "$(w "$W/classes")" "${JAVAS[@]}"
-mapfile -d '' CLASES < <(find "$W/classes" -name '*.class' -print0 | list_w)
-"$JDK/bin/java.exe" -cp "$(w "$BT/lib/d8.jar")" com.android.tools.r8.D8 --release --min-api 33 --lib "$AJAR" \
-    --output "$(w "$W/dex")" "${CLASES[@]}"
+# android.jar lacks (d8 turns them into plain classes). One cygpath for each whole list, and javac and d8 with only the
+# quick JIT compiler (same output): on a busy PC these two were most of what tools/android/test_save_door.sh waits for.
+mapfile -t JAVAS < <(find "$SDLJ" tools/android/app/java -name '*.java' | cygpath -w -f -)
+"$JDK/bin/javac.exe" -J-XX:TieredStopAtLevel=1 -source 8 -target 8 -bootclasspath "$AJAR" \
+    -classpath "$(w "$BT/core-lambda-stubs.jar")" -nowarn -Xlint:-options -encoding UTF-8 -d "$(w "$W/classes")" "${JAVAS[@]}"
+mapfile -t CLASES < <(find "$W/classes" -name '*.class' | cygpath -w -f -)
+"$JDK/bin/java.exe" -XX:TieredStopAtLevel=1 -cp "$(w "$BT/lib/d8.jar")" com.android.tools.r8.D8 --release \
+    --min-api 33 --lib "$AJAR" --output "$(w "$W/dex")" "${CLASES[@]}"
 
 # 2. resources, manifest and assets (what goes with the program: runtime/platform/android.c)
 cp -R tools/android/app/res/. "$W/res/"
@@ -61,8 +65,10 @@ cp docs/icon/icon_512.png "$W/assets/icon.png"
 # the licenses of what goes in the APK (assets/licenses, summed up in LICENSES.txt): the port, its parts, the fonts and the
 # Android libraries (from the source packages of tools/android/deps.sh and from the NDK)
 L="$W/assets/licenses" && mkdir -p "$L"
-DS=../deps/src
+DS=$DEPS/src
 cp tools/android/LICENSES-ANDROID.txt "$L/LICENSES.txt"
+# (RecompLauncher's save door, in the Java above: GPL 3.0, so the APK as a whole goes under it)
+cp tools/android/app/java/com/recomplauncher/savedoor/LICENSE "$L/RecompSaveDoor-GPLv3-LICENSE.txt"
 cp LICENSE "$L/LAS-Recomp-LICENSE.txt"
 cp third_party/imgui/LICENSE.txt "$L/DearImGui-LICENSE.txt"
 cp third_party/smaa/LICENSE.txt "$L/SMAA-LICENSE.txt"
@@ -87,24 +93,24 @@ cp "$NDKTC/NOTICE" "$L/LLVM-libcxx-NOTICE.txt"
 # (runtime/gamebuild.c). Their licences (Python's and zig's go inside gen.zip; unicorn's source ships in every
 # release, docs/PLAN.md)
 case " $ABIS " in *" arm64-v8a "*)
-    if [ -f ../deps/arm64-v8a/gen/python/libpymain.so ]; then
+    if [ -f "$DEPS/arm64-v8a/gen/python/libpymain.so" ]; then
         bash tools/android/gen_zip.sh "$W/assets/gen.zip"
-        DSRC=../descargas
+        DSRC=$(dirname "$DEPS")/descargas
         tar -xzOf "$DSRC/capstone-5.0.7.tar.gz" capstone-5.0.7/LICENSE.TXT > "$L/Capstone-LICENSE.txt"
         tar -xzOf "$DSRC/unicorn-2.1.4.tar.gz" unicorn-2.1.4/COPYING       > "$L/Unicorn-GPLv2-LICENSE.txt"
         tar -xzOf "$DSRC/lz4-1.10.0.tar.gz"    lz4-1.10.0/LICENSE       > "$L/lz4-LICENSE.txt"
         tar -xzf "$DSRC/python-3.14.8-aarch64-linux-android.tar.gz" -O './prefix/lib/python3.14/LICENSE.txt' > "$L/Python-LICENSE.txt"
         # (zig: its own MIT licence; musl, whose headers and startup code it compiles the game code with, MIT too;
         # LLVM's, inside zig, is the NDK's NOTICE above)
-        cp ../deps/arm64-v8a/gen/zig/LICENSE-zig.txt "$L/Zig-LICENSE.txt"
+        cp "$DEPS/arm64-v8a/gen/zig/LICENSE-zig.txt" "$L/Zig-LICENSE.txt"
         tar -xJOf "$DSRC/zig-aarch64-linux-0.17.0.tar.xz" zig-aarch64-linux-0.17.0/lib/libc/musl/COPYRIGHT > "$L/musl-COPYRIGHT.txt"
     else
-        echo "apk: arm64-v8a but ../deps/arm64-v8a/gen is missing (tools/android/gen_deps.sh: the on-device builder tools)"; exit 1
+        echo "apk: arm64-v8a but $DEPS/arm64-v8a/gen is missing (tools/android/gen_deps.sh: the on-device builder tools)"; exit 1
     fi ;;
 esac
 # (Lossless Scaling frame generation: liblsfg.so, from tools/lsfg/build.sh; with it, always its licenses: MIT and zlib ask
 # for their notice to go with every copy)
-LS=${LSFG_SRC:-../deps/src/lsfg-vk-android}
+LS=${LSFG_SRC:-$DEPS/src/lsfg-vk-android}
 if ls build/lsfg/android-*/liblsfg.so > /dev/null 2>&1; then
     for lic in LICENSE.md thirdparty/dxbc/LICENSE.md thirdparty/pe-parse/LICENSE thirdparty/volk/LICENSE.md; do
         [ -f "$LS/$lic" ] || { echo "apk: liblsfg.so is there but not $LS/$lic (LSFG_SRC: where its sources are)"; exit 1; }
@@ -117,7 +123,10 @@ fi
 # --test: the test app's own manifest (its label, so both apps can sit side by side; the package is renamed below and
 # debuggable lets `run-as` reach its data folder)
 if [ -n "$APK_TEST" ]; then
-    sed 's/@string\/app_name/SMRPG Recomp TEST/' tools/android/app/AndroidManifest.xml > "$W/AndroidManifest-test.xml"
+    # (the save door's authority too: the rename below does not reach it, and two apps cannot share one)
+    sed -e 's/@string\/app_name/SMRPG Recomp TEST/' \
+        -e 's/org\.smrpgrecomp\.android\.recompsaves/org.smrpgrecomp.android.test.recompsaves/' \
+        tools/android/app/AndroidManifest.xml > "$W/AndroidManifest-test.xml"
     MANIFEST="$W/AndroidManifest-test.xml"
     TEST_FLAGS="--rename-manifest-package org.smrpgrecomp.android.test --debug-mode"
 else
@@ -128,19 +137,20 @@ fi
 "$BT/aapt2.exe" link -o "$(w "$W/base.apk")" -I "$AJAR" --manifest "$(w "$MANIFEST")" \
     "$(w "$W/res.zip")" -A "$(w "$W/assets")" --min-sdk-version 33 --target-sdk-version 36 \
     --version-code "$VC" --version-name "$VN" ${APK_DEBUG:+--debug-mode} $TEST_FLAGS
+[ -z "${APK_BASE_ONLY:-}" ] || exit 0
 
 # 3. the native libraries, without the debug information
 for a in $ABIS; do
     mkdir -p "$W/lib/$a"
-    for so in build/android-$a/libmain.so ../deps/$a/lib/*.so $(ls build/lsfg/android-$a/liblsfg.so 2>/dev/null); do
+    for so in build/android-$a/libmain.so "$DEPS/$a/lib/"*.so $(ls build/lsfg/android-$a/liblsfg.so 2>/dev/null); do
         "$NDKTC/bin/llvm-strip.exe" --strip-debug -o "$(w "$W/lib/$a/$(basename "$so")")" "$(w "$so")"
     done
     # the on-device builder's own (arm64-v8a; tools/android/gen_deps.sh): the launcher (libpymain.so) and what it
     # loads (libpython3.14.so by $ORIGIN, capstone/unicorn/lz4 by LIB*_PATH, zig by ZIG_LIB_DIR)
     case $a in arm64-v8a)
-        for so in ../deps/arm64-v8a/gen/python/libpymain.so ../deps/arm64-v8a/gen/python/libpython3.14.so \
-                  ../deps/arm64-v8a/gen/lib/libcapstone.so ../deps/arm64-v8a/gen/lib/libunicorn.so \
-                  ../deps/arm64-v8a/gen/lib/liblz4.so ../deps/arm64-v8a/gen/zig/libzig.so; do
+        G=$DEPS/arm64-v8a/gen
+        for so in "$G/python/libpymain.so" "$G/python/libpython3.14.so" "$G/lib/libcapstone.so" \
+                  "$G/lib/libunicorn.so" "$G/lib/liblz4.so" "$G/zig/libzig.so"; do
             [ -f "$so" ] || { echo "apk: $so is missing (tools/android/gen_deps.sh)"; exit 1; }
             "$NDKTC/bin/llvm-strip.exe" --strip-debug -o "$(w "$W/lib/$a/$(basename "$so")")" "$(w "$so")"
         done ;;

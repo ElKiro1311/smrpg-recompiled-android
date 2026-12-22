@@ -10,11 +10,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 . tools/local_env.sh
-G=../deps/arm64-v8a/gen
+DEPS=$(cygpath -u "${DEPS:-../deps}")  # (as apk.sh: DEPS=<folder> for a deps folder that is somewhere else)
+G=$DEPS/arm64-v8a/gen
 OUT=${1:-build/apk/gen.zip}
 [ -f "$G/python/libpymain.so" ] || { echo "gen_zip: $G is missing (tools/android/gen_deps.sh)"; exit 1; }
 PY=${PY:?PY is missing: put PY in local.env (the PC generator venv for tools/gen.py)}
-W=../deps/build-gen/zip  # (outside the repository: no work folders in it)
+W=${GEN_ZIP_WORK:-$DEPS/build-gen/zip}  # (by default outside the repository: no work folders in it)
 rm -rf "$W" && mkdir -p "$W"
 trap 'rm -rf "$W"' EXIT
 cp -R "$G/python" "$W/python"

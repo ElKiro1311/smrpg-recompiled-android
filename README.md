@@ -102,5 +102,10 @@ game's data folder. Please don't report them to LASRecomp: this port isn't their
   Allocator, Dear ImGui, SMAA, SDL3, FFmpeg (LGPL), Opus, shaderc, and for the builder Python, Capstone,
   Unicorn (GPL 2.0: its source is attached to every release), LZ4, Zig and musl, each with its own license in
   `third_party/` and inside the APK (`assets/licenses`).
-- The code of LASRecomp and of this port is under the MIT license in [`LICENSE`](LICENSE). That license does not cover
-  Super Mario RPG or anything else of Nintendo's, nor what is in `third_party/`, which keeps its own license.
+- [RecompLauncher](https://github.com/elripalda/RecompLauncher)'s save door, by elripalda (GPL 3.0,
+  [its license](tools/android/app/java/com/recomplauncher/savedoor/LICENSE)), unchanged: it lets RecompLauncher, and no
+  other app, read and write the game's save folder, for cloud saves shared with the PC.
+- The code of LASRecomp and of this port is under the MIT license in [`LICENSE`](LICENSE). The save door is under the
+  GPL 3.0 and is part of the app, so **the APK as a whole is distributed under the GPL 3.0**; the port's own code stays
+  MIT, and the full source is this repository. None of these licenses covers Super Mario RPG or anything else of
+  Nintendo's, and what is in `third_party/` keeps its own license.
