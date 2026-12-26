@@ -562,7 +562,7 @@ void rec_EndCommandBuffer(VkCommandBuffer cb) {
 
 typedef struct {
     VkCommandBufferSubmitInfo cbs[2];
-    VkSemaphoreSubmitInfo wait, sig[2];
+    VkSemaphoreSubmitInfo wait[1], sig[2];  // (SMRPG, issue #37: as in the PC, an array, so the log's photo reads the same)
     uint32_t ncb, nwait, nsig;
     uint64_t seq;
 } SubmitArgs;
@@ -570,7 +570,7 @@ static void submit_run(const void *p) {
     const SubmitArgs *a = p;
     VkSubmitInfo2 si = {.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO_2, .commandBufferInfoCount = a->ncb, .pCommandBufferInfos = a->cbs,
                         .signalSemaphoreInfoCount = a->nsig, .pSignalSemaphoreInfos = a->sig,
-                        .waitSemaphoreInfoCount = a->nwait, .pWaitSemaphoreInfos = &a->wait};
+                        .waitSemaphoreInfoCount = a->nwait, .pWaitSemaphoreInfos = a->wait};
     uint64_t t0 = NOW();
     rq_watch("vkQueueSubmit2", a->seq);  // (a hang dump names it)
     vk_queue_lock();
@@ -583,6 +583,7 @@ static void submit_run(const void *p) {
         static int n;
         if (n++ < 20) LOG("[vk] vkQueueSubmit2 of submission %llu took %llu ms\n", (unsigned long long)a->seq, (unsigned long long)(dt / 1000000));
     }
+    if (r != VK_SUCCESS) vk_log_memory_failed("submit failed");  // (SMRPG, issue #37: before anything ends the process)
     if (r == VK_ERROR_DEVICE_LOST) { extern void vk_devlost_dump(void); vk_devlost_dump(); }
     VK_CHECK(r);
     atomic_store_explicit(&submitted, a->seq, memory_order_release);
@@ -596,7 +597,7 @@ void rec_QueueSubmit2(const VkSubmitInfo2 *si, uint64_t seq) {
     SubmitArgs a = {.ncb = si->commandBufferInfoCount, .nwait = si->waitSemaphoreInfoCount, .nsig = si->signalSemaphoreInfoCount, .seq = seq};
     if (a.ncb > 2 || a.nwait > 1 || a.nsig > 2 || si->pNext) FATAL("[vk] recorder: a submission it can't carry\n");
     for (uint32_t i = 0; i < a.ncb; i++) a.cbs[i] = si->pCommandBufferInfos[i];
-    if (a.nwait) a.wait = si->pWaitSemaphoreInfos[0];
+    if (a.nwait) a.wait[0] = si->pWaitSemaphoreInfos[0];
     for (uint32_t i = 0; i < a.nsig; i++) a.sig[i] = si->pSignalSemaphoreInfos[i];
     if (on <= 0) { submit_run(&a); return; }
     ENQ_T0();
