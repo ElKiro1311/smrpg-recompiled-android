@@ -37,7 +37,8 @@ enum { UPSCALE_BILINEAR = 0, UPSCALE_METALFX = 1 /* macOS */, UPSCALE_FSR1 = 2 /
 enum { AA_OFF = 0, AA_SMAA = 1, AA_FSR = 2,  // (SMRPG: AA_FSR, AMD FSR temporal; vulkan/vk_fsr.cpp)
        AA_GSR2 = 3 };  // (SMRPG Android) Snapdragon GSR 2, temporal, with our own shaders (vulkan/exec.c gsr2_dispatch)
 enum { PROMPTS_AUTO = 0, PROMPTS_NINTENDO = 1, PROMPTS_XBOX = 2, PROMPTS_PLAYSTATION = 3 };
-// Which face button confirms in our own menus (runtime/ui/pad_nav.mm); the game's input is never affected
+// Which face button confirms: in our own menus (menu_confirm, runtime/ui/pad_nav.mm: it never affects the game's
+// input) and in the game's (game_menu_confirm, runtime/hle/menu_confirm.c)
 enum { MENU_CONFIRM_GAME = 0, MENU_CONFIRM_CONTROLLER = 1 };
 enum { TIMER_POS_LEFT = 0, TIMER_POS_RIGHT = 1 };  // the run timer's corner (bottom left / right)
 enum { CHAOS_LETTERS_OFF = 0, CHAOS_LETTERS_EXPLORED = 1, CHAOS_LETTERS_MAP = 2 /* explored, all with the Map */ };
@@ -124,6 +125,7 @@ typedef struct {
     int language;        // LANG_AUTO or an index into g_language_codes: the game's text language
     int prompts;         // PROMPTS_*: button glyphs (auto = follow the controller SDL reports): runtime/nvn/texpatch.c
     int menu_confirm;    // MENU_CONFIRM_*: game layout (right confirms, bottom goes back) or the controller's convention
+    int game_menu_confirm;  // (SMRPG) MENU_CONFIRM_*, in the game's menus: as the bindings say (default), or bottom = A
     bool pad_swap_ab;    // (SMRPG) A<->B on the controller: applied to its bindings (hle/bindings.c bind_swap)
     bool pad_swap_xy;    // (SMRPG) X<->Y on the controller, likewise
     bool inv_keys;       // randomizer: show every dungeon's keys on the pause menu's Items page

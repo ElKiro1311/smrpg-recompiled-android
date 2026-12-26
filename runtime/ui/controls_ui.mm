@@ -394,7 +394,12 @@ extern "C" void controls_tab_draw(float scale) {
         {
             static const char *const names[] = {"As in the game", "As on the controller"};
             opt_choice("Confirm in menus", &g_settings.menu_confirm, names, 2, MENU_CONFIRM_CONTROLLER,
-                       "Which button confirms in " APP_NAME "'s own menus (not in the game's).");
+                       "Which button confirms in " APP_NAME "'s own menus (F1, Esc or Home). The game's menus have the "
+                       "option below.");
+            opt_choice("Confirm in the game's menus", &g_settings.game_menu_confirm, names, 2, MENU_CONFIRM_GAME,
+                       "In the pause menu, shops, saving and loading, on the world map and when answering a question, "
+                       "the bottom button confirms and the right one goes back. Nothing changes on the field or in "
+                       "battle.");
         }
 #if defined(SMRPG_ANDROID)
         // (SMRPG, Android) The pad on the screen (TouchControlsView.java): the program decides when it shows

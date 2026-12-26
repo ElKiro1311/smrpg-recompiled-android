@@ -1,0 +1,49 @@
+#!/bin/sh
+# Test of "Confirm in the game's menus" (tools/test_menu_confirm.c): the real runtime/hle/input.c and
+# runtime/hle/menu_confirm.c with an SDL virtual gamepad, and the settings, the bindings, the presented frame and the
+# game's menu faked around them; then the real runtime/hle/game_menu.c over faked game memory (under other names, next
+# to the fake). No game files; no window; physical controllers are left alone.
+# usage: tools/test_menu_confirm.sh      (Windows / MSYS2 ucrt64; ends in 0 if every check passes)
+set -e
+cd "$(dirname "$0")/.."
+OUT=build/test_menu_confirm
+mkdir -p "$OUT/tmp"
+# clang needs a writable temp dir: the inherited TMP/TEMP can point at a missing or unwritable
+# directory (the checker runs with one), which fails every compile before any check runs.
+WINTMP=""
+if command -v cygpath >/dev/null 2>&1; then WINTMP=$(cygpath -w "$PWD/$OUT/tmp" 2>/dev/null) || WINTMP=""; fi
+[ -n "$WINTMP" ] || WINTMP="$PWD/$OUT/tmp"
+TMPDIR="$PWD/$OUT/tmp" TMP="$WINTMP" TEMP="$WINTMP" export TMPDIR TMP TEMP
+# Find a C compiler: $CC if it works, else clang/gcc/cc on PATH, else the usual MSYS2 spots (the
+# checker may run a bash whose PATH has no compiler, e.g. Git Bash next to an MSYS2 ucrt64 install).
+CC=${CC:-}
+if [ -z "$CC" ] || ! command -v "$CC" >/dev/null 2>&1; then
+    CC=""
+    for cand in clang gcc cc \
+        /ucrt64/bin/clang /ucrt64/bin/gcc /mingw64/bin/clang /mingw64/bin/gcc \
+        /c/msys64/ucrt64/bin/clang /c/msys64/ucrt64/bin/gcc \
+        /c/msys64/mingw64/bin/clang /c/msys64/mingw64/bin/gcc; do
+        if command -v "$cand" >/dev/null 2>&1 || [ -x "$cand" ]; then CC="$cand"; break; fi
+    done
+fi
+[ -n "$CC" ] || { echo "test_menu_confirm.sh: no C compiler found (clang/gcc/cc)" >&2; exit 127; }
+# The test binary links SDL3 dynamically: put the compiler's own bin dir on PATH so the run finds
+# SDL3.dll (and the ucrt64 runtime) even when this bash's PATH does not include it.
+CCBIN=$(dirname "$(command -v "$CC" 2>/dev/null || echo "$CC")")
+case "$CCBIN" in
+    ''|'.') ;;
+    *) PATH="$CCBIN:$PATH"
+       if command -v cygpath >/dev/null 2>&1; then
+           WINBIN=$(cygpath -w "$CCBIN" 2>/dev/null) || WINBIN=""
+           [ -n "$WINBIN" ] && PATH="$WINBIN;$PATH"
+       fi
+       export PATH ;;
+esac
+# (-O2: input.c's functions the test never calls, and what only they use, are dropped)
+FLAGS="-O2 -w -Iruntime -Iruntime/nvn -D_FILE_OFFSET_BITS=64 -D_POSIX_THREAD_SAFE_FUNCTIONS -DWIN32_LEAN_AND_MEAN \
+    -DNOMINMAX"
+$CC $FLAGS -Drt_game_menu_poll=real_menu_poll -Drt_game_menu_current=real_menu_current \
+    -Drt_game_menu_name=real_menu_name -c runtime/hle/game_menu.c -o "$OUT/game_menu.o"
+$CC $FLAGS tools/test_menu_confirm.c runtime/hle/menu_confirm.c "$OUT/game_menu.o" -o "$OUT/test_menu_confirm" -lSDL3
+unset LARECOMP_PAD_TYPE LARECOMP_INPUT
+"$OUT/test_menu_confirm"

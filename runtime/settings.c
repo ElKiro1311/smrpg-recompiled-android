@@ -468,6 +468,8 @@ static void settings_load_file(void) {
                                                               PROMPTS_XBOX : !strcmp(val, "playstation") ? PROMPTS_PLAYSTATION : PROMPTS_AUTO;
         else if (!strcmp(key, "menu_confirm")) g_settings.menu_confirm = !strcmp(val, "game") ? MENU_CONFIRM_GAME
                                                                                                   : MENU_CONFIRM_CONTROLLER;
+        else if (!strcmp(key, "game_menu_confirm"))  // (anything else than "controller": as in the game, the default)
+            g_settings.game_menu_confirm = !strcmp(val, "controller") ? MENU_CONFIRM_CONTROLLER : MENU_CONFIRM_GAME;
         // (SMRPG: only the state of the toggles; the already swapped bindings go in their bind_pad_* lines. 0.7.9's
         // only one, pad_swap_abxy, was both)
         else if (!strcmp(key, "pad_swap_ab")) g_settings.pad_swap_ab = atoi(val) != 0;
@@ -631,6 +633,7 @@ void settings_save(void) {
     static const char *const prompts[] = {"auto", "nintendo", "xbox", "playstation"};
     fprintf(f, "prompts = %s\n", prompts[g_settings.prompts & 3]);
     fprintf(f, "menu_confirm = %s\n", g_settings.menu_confirm == MENU_CONFIRM_CONTROLLER ? "controller" : "game");
+    fprintf(f, "game_menu_confirm = %s\n", g_settings.game_menu_confirm == MENU_CONFIRM_CONTROLLER ? "controller" : "game");
     fprintf(f, "pad_swap_ab = %d\n", g_settings.pad_swap_ab ? 1 : 0);
     fprintf(f, "pad_swap_xy = %d\n", g_settings.pad_swap_xy ? 1 : 0);
     fprintf(f, "mirror_mode = %d\n", g_settings.mirror_mode);

@@ -206,6 +206,13 @@ static void recompute_keyboard(void) {
     key_ry = (held_key(g_bind_key[BIND_RS_UP]) - held_key(g_bind_key[BIND_RS_DOWN])) * 32767;
 }
 
+// (SMRPG, issue #28) "Confirm in the game's menus" (menu_confirm.c): the game thread also gets the pad with its bottom
+// and right buttons kept apart, what the bindings give each, and whether the pad is one it applies to
+static _Atomic uint64_t pad_apart;    // pad_buttons, with those two as MENU_CONFIRM_BOTTOM / _RIGHT
+static _Atomic uint64_t face_bind[2];  // the game buttons bound to the bottom [0] and the right [1] button
+static _Atomic int confirm_family;    // input_menu_family of the game's pad
+static bool game_confirm_on(void) { return g_settings.game_menu_confirm == MENU_CONFIRM_CONTROLLER; }
+
 // Controller buttons (and the triggers as buttons) -> Switch buttons through g_bind_pad; the sticks stay the sticks.
 static void recompute_pad(void) {
     uint32_t host = test_pad;
@@ -215,10 +222,18 @@ static void recompute_pad(void) {
         if (SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 16000) host |= 1u << PADB_LTRIGGER;
         if (SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 16000) host |= 1u << PADB_RTRIGGER;
     }
-    uint64_t b = 0;
-    for (int i = 0; i < BIND_PAD_COUNT; i++)
+    uint64_t b = 0, bottom = 0, right = 0;
+    for (int i = 0; i < BIND_PAD_COUNT; i++) {
+        if (g_bind_pad[i] == SDL_GAMEPAD_BUTTON_SOUTH) bottom |= 1ull << i;
+        if (g_bind_pad[i] == SDL_GAMEPAD_BUTTON_EAST) right |= 1ull << i;
         if (g_bind_pad[i] >= 0 && g_bind_pad[i] < PADB_HOST_COUNT && (host >> g_bind_pad[i] & 1)) b |= 1ull << i;
+    }
     pad_buttons = b;
+    if (game_confirm_on()) confirm_family = input_menu_family(pad ? SDL_GetGamepadID(pad) : 0);
+    face_bind[0] = bottom, face_bind[1] = right;
+    pad_apart = (b & ~(bottom | right)) |  // (a game button has one host button: these come from no other)
+                (host >> SDL_GAMEPAD_BUTTON_SOUTH & 1 ? MENU_CONFIRM_BOTTOM : 0) |
+                (host >> SDL_GAMEPAD_BUTTON_EAST & 1 ? MENU_CONFIRM_RIGHT : 0);
     if (!pad || host_test) { pad_lx = test_lx, pad_ly = test_ly, pad_rx = pad_ry = 0; return; }
     pad_lx = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX);
     pad_ly = -SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);
@@ -238,6 +253,15 @@ static uint64_t pad_bits(int host) {   // the game buttons bound to host button 
         if (g_bind_pad[i] == host) b |= 1ull << i;
     return b;
 }
+// (issue #28) A press of host button `host`, as note_press keeps it: with "Confirm in the game's menus" on the
+// controller's, the bottom and right buttons by place, for the game's poll to say what they mean
+static uint64_t press_bits(int host) {
+    if (game_confirm_on()) {
+        if (host == SDL_GAMEPAD_BUTTON_SOUTH) return MENU_CONFIRM_BOTTOM;
+        if (host == SDL_GAMEPAD_BUTTON_EAST) return MENU_CONFIRM_RIGHT;
+    }
+    return pad_bits(host);
+}
 static void note_press(uint64_t down, uint64_t up) {
     if (down) press_unseen |= down;
     if (up) {
@@ -246,9 +270,28 @@ static void note_press(uint64_t down, uint64_t up) {
     }
 }
 
+// (issue #28) The touch pad's face buttons by place, the same translation as the controller's (pad_apart): the bottom
+// one - the game's B - as MENU_CONFIRM_BOTTOM, the right one - the game's A - as MENU_CONFIRM_RIGHT, the rest as they
+// are. Their unseen / tap bits are their own, so a short press on the pad is decided at the game's poll just like a
+// controller's, and neither pad's presses decide the other's.
+static uint64_t touch_apart_bits(uint64_t game_bits) {
+    return (game_bits & ~((1ull << BTN_A) | (1ull << BTN_B))) |
+           (game_bits & (1ull << BTN_B) ? MENU_CONFIRM_BOTTOM : 0) |
+           (game_bits & (1ull << BTN_A) ? MENU_CONFIRM_RIGHT : 0);
+}
+static _Atomic uint64_t touch_unseen, touch_tap_buttons;
+static void touch_note_press(uint64_t down, uint64_t up) {
+    if (down) touch_unseen |= down;
+    if (up) {
+        uint64_t u = atomic_fetch_and(&touch_unseen, ~up) & up;
+        if (u) touch_tap_buttons |= u;
+    }
+}
+
 // What the on-screen pad holds, from the Android UI thread (platform/android.c, TouchControlsView.java): the buttons as
 // the game's own bits and the left stick as -1..1 (up positive). Only atomics are touched here, plus note_press (also
 // atomics), so a tap on the pad that the game hasn't polled yet still reaches it - the same way a controller's does.
+// With "Confirm in the game's menus" on, its bottom / right buttons are noted apart (above) instead, by place.
 void input_touch_pad(uint32_t buttons, float lx, float ly) {
     if (touch_log < 0) touch_log = getenv("LARECOMP_LOG_TOUCH") != NULL;
     uint32_t b = buttons & 0xffffu;
@@ -260,7 +303,10 @@ void input_touch_pad(uint32_t buttons, float lx, float ly) {
     uint32_t before = atomic_exchange(&touch_buttons, b);
     atomic_store(&touch_lx, x);
     atomic_store(&touch_ly, y);
-    note_press(b & ~before, before & ~b);
+    if (game_confirm_on())
+        touch_note_press(touch_apart_bits(b & ~before), touch_apart_bits(before & ~b));
+    else
+        note_press(b & ~before, before & ~b);
     if (touch_log) {
         LOG("[touch] buttons %#x stick %d,%d\n", b, x, y);
 #if defined(__ANDROID__)
@@ -272,6 +318,7 @@ void input_touch_pad(uint32_t buttons, float lx, float ly) {
 // Forget held keys (the menu took focus); the gamepad is re-read on its next event.
 void input_reset(void) {
     press_unseen = 0, tap_buttons = 0;
+    touch_unseen = 0, touch_tap_buttons = 0;
     rumble_clear();
     memset(keys_down, 0, sizeof keys_down);
     recompute_keyboard();
@@ -514,7 +561,7 @@ void input_handle_event(const SDL_Event *e) {
         if (e->gbutton.down && e->gbutton.which != TEST_DEVICE && !host_test) use_pad(e->gbutton.which, " (switched)");
         if (pad && e->gbutton.which != TEST_DEVICE && e->gbutton.which != SDL_GetGamepadID(pad)) break;  // (another pad)
         if (!host_test || e->gbutton.which == TEST_DEVICE) {  // (the press as the event has it, before reading the pad)
-            uint64_t b = pad_bits(e->gbutton.button);
+            uint64_t b = press_bits(e->gbutton.button);
             note_press(e->gbutton.down ? b : 0, e->gbutton.down ? 0 : b);
         }
         recompute_pad();
@@ -720,8 +767,15 @@ static void host_test_frame(uint64_t frame) {
 }
 
 static uint64_t g_pad_obj;
+static MenuConfirm menu_confirm;         // (issue #28: the bottom / right buttons held and what they mean, game thread)
+static MenuConfirm menu_confirm_touch;  // (the touch pad's, decided the same way but kept apart: its own binds)
 volatile int g_inject_plus;  // frames to hold Plus for the game (movie.c: A/B skip the opening on rando seeds)
-RT_ON_RESET(input_reboot_reset) { g_pad_obj = 0; g_inject_plus = 0; }  // (reboot: the controller object was guest memory)
+RT_ON_RESET(input_reboot_reset) {  // (reboot: the controller object was guest memory)
+    g_pad_obj = 0;
+    g_inject_plus = 0;
+    memset(&menu_confirm, 0, sizeof menu_confirm);
+    memset(&menu_confirm_touch, 0, sizeof menu_confirm_touch);
+}
 void input_frame(uint64_t frame) {
     atomic_store(&rumble_frame_ms, SDL_GetTicks());
     if (g_pad_obj && getenv("LARECOMP_DUMP_PAD") && frame % 600 == 0) {
@@ -883,6 +937,7 @@ static void fill_state(Cpu *c) {
       give_item_tick(c, renderer_present_count());  // (its Link's Awakening parts check g_game_las themselves)
       extern void qol_tick(void);
       qol_tick();
+      rt_game_menu_poll();  // (issue #28: which menu the game is in; once per presented frame, cached)
       extern void deck_tick(void);  // (the panel of a second screen: runtime/hle/deck.c; nothing while there is none)
       if (!g_game_las) deck_tick();
     }
@@ -919,18 +974,55 @@ static void fill_state(Cpu *c) {
     // rest: a thumb on it is saying where to go, and it should not be added to a keyboard's arrows left down.
     uint32_t tb = menu ? 0 : atomic_load(&touch_buttons);
     int32_t tx = menu ? 0 : atomic_load(&touch_lx), ty = menu ? 0 : atomic_load(&touch_ly);
-    uint64_t held = key_buttons | pad_buttons | tb;
-    atomic_fetch_and(&press_unseen, ~held);  // (the game sees these now)
+    // (issue #28) the pad's bottom / right buttons become the game's, by where the game is when it first reads them.
+    // The touch pad's bottom (the game's B) and right (its A) go through the same translation below, with their own
+    // unseen / tap, so with the option on they accept and go back in the game's menus too; with it off they ride
+    // along untouched (tb), as before.
+    bool confirm = game_confirm_on();
+    uint64_t held = key_buttons | (confirm ? pad_apart : pad_buttons | (uint64_t)tb);
+    uint64_t fresh = atomic_fetch_and(&press_unseen, ~held) & held;  // (the game sees these now: the first time)
     static uint64_t tap, tap_frame;  // (pressed and released since the last poll: held for the rest of this frame)
     {
         extern uint64_t renderer_present_count(void);
         uint64_t t = atomic_exchange(&tap_buttons, 0), f = renderer_present_count();
         if (t) {
             tap |= t, tap_frame = f;
+            fresh |= t;
             if (getenv("LARECOMP_INPUT")) LOG("[input] short press %#llx\n", (unsigned long long)t);
         } else if (f > tap_frame) tap = 0;
     }
-    uint64_t b = menu ? script_buttons : held | tap | script_buttons;
+    bool here = rt_menu_confirm_here(g_settings.game_menu_confirm, confirm_family, rt_game_menu_current());
+    uint64_t b = rt_menu_confirm_buttons(&menu_confirm, menu ? 0 : held | tap, fresh, face_bind[0], face_bind[1],
+                                         here);
+    static uint64_t touch_tap, touch_tap_frame;  // (the touch pad's short presses: held for the rest of this frame)
+    extern uint64_t renderer_present_count(void);
+    if (confirm) {
+        uint64_t theld = touch_apart_bits(tb);
+        uint64_t tfresh = atomic_fetch_and(&touch_unseen, ~theld) & theld;  // (the game sees these now: first time)
+        uint64_t tt = atomic_exchange(&touch_tap_buttons, 0), f = renderer_present_count();
+        if (tt) {
+            touch_tap |= tt, touch_tap_frame = f;
+            tfresh |= tt;
+            if (getenv("LARECOMP_INPUT")) LOG("[input] short press (touch) %#llx\n", (unsigned long long)tt);
+        } else if (f > touch_tap_frame)
+            touch_tap = 0;
+        // The touch pad's family is taken now, not from confirm_family: that is only set by recompute_pad (on a
+        // pad event, with the option on), so it says nothing when no controller was ever connected (a touch-only
+        // phone: Xbox / PlayStation icons apply, Nintendo does not, and Auto counts as a controller), nor when
+        // the option or the icons were changed in Settings with no pad event since - and the touch pad has no
+        // event to fix it. With a pad connected it is that pad's family, input_menu_family of it.
+        int touch_family = !pad ? (g_settings.prompts == PROMPTS_AUTO ? 1 : input_menu_family(0))
+                                : input_menu_family(input_active_pad());
+        bool touch_here = rt_menu_confirm_here(g_settings.game_menu_confirm, touch_family, rt_game_menu_current());
+        b |= rt_menu_confirm_buttons(&menu_confirm_touch, menu ? 0 : theld | touch_tap, tfresh,
+                                     1ull << BTN_B, 1ull << BTN_A, touch_here);
+    } else {  // (option off: drop what the touch pad noted apart, and forget what its buttons meant)
+        atomic_store(&touch_unseen, 0);
+        atomic_exchange(&touch_tap_buttons, 0);
+        touch_tap = 0;
+        rt_menu_confirm_buttons(&menu_confirm_touch, 0, 0, 1ull << BTN_B, 1ull << BTN_A, false);
+    }
+    b |= script_buttons;
     {   // injected Plus: held for ~10 presented frames (the game polls several times per frame)
         extern uint64_t renderer_present_count(void);
         static uint64_t until;
