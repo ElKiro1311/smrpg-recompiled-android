@@ -775,6 +775,42 @@ static void world_map_read_cases(void) {
     put8(panel + 0x179, 0);
     check(read_menu(), GAME_MENU_WORLD_MAP, "read: ... answered");
 
+    // no choice, waiting for a press (issue #28): _pausing (+0x170) at the end of a line,
+    // _pausingInText (+0x172) at a pause inside the text; while the text is still being
+    // written both are 0 (checked in the 1.0.0 and 1.0.1 binaries: feeder clears _pausing
+    // at the start, lineFeeder sets it only to wait, Update/Unpause clear it on confirm)
+    put8(panel + 0x170, 1);
+    check(read_menu(), GAME_MENU_DIALOG, "read: a text box waiting for a press");
+    put8(panel + 0x170, 0);
+    check(read_menu(), GAME_MENU_WORLD_MAP, "read: ... the press was given");
+    put8(panel + 0x172, 1);
+    check(read_menu(), GAME_MENU_DIALOG, "read: a pause inside the text, also waiting");
+    put8(panel + 0x172, 0);
+    check(read_menu(), GAME_MENU_WORLD_MAP, "read: text still being written: no menu");
+
+    // SetAutoPage hides MessagePanel's GameObject without clearing _pausing (+0x170):
+    // a hidden panel must count as no menu even when _pausing / _pausingInText / _selecting stay 1.
+    const uint64_t comp = heap + 0xe000, go = heap + 0xf000;
+    put64(panel + 0x10, comp), put64(comp + 0x30, 0);
+    put8(panel + 0x170, 1);
+    check(read_menu(), GAME_MENU_WORLD_MAP, "read: panel component without GameObject: no menu");
+    put64(comp + 0x30, go), put8(go + 0x56, 0), put8(go + 0x57, 0);
+    check(read_menu(), GAME_MENU_WORLD_MAP, "read: hidden panel with stale _pausing=1: no menu");
+    put8(panel + 0x170, 0), put8(panel + 0x172, 1);
+    check(read_menu(), GAME_MENU_WORLD_MAP, "read: hidden panel with stale _pausingInText=1: no menu");
+    put8(panel + 0x172, 0), put8(panel + 0x179, 1);
+    check(read_menu(), GAME_MENU_WORLD_MAP, "read: hidden panel with stale _selecting=1: no menu");
+    put8(panel + 0x179, 0), put8(panel + 0x170, 1);
+    put8(go + 0x56, 1), put8(go + 0x57, 0);
+    check(read_menu(), GAME_MENU_WORLD_MAP, "read: parent-hidden panel with stale _pausing=1: no menu");
+    put8(go + 0x57, 1);
+    check(read_menu(), GAME_MENU_DIALOG, "read: active panel waiting for a press");
+    put8(go + 0x57, 0xff);
+    check(read_menu(), GAME_MENU_DIALOG, "read: active panel (dirty cache) waiting for a press");
+    put8(panel + 0x170, 0);
+    check(read_menu(), GAME_MENU_WORLD_MAP, "read: active panel still writing text: no menu");
+    put64(panel + 0x10, 1);
+
     put8(title_st, 1);
     check(read_menu(), GAME_MENU_TITLE, "read: the title, with an instance left over");
     put8(title_st, 0);
