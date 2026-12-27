@@ -21,6 +21,7 @@ void android_prepare(void);  // runtime/platform/android.c
 #include "rando.h"
 
 const char *g_romfs_dir;
+int g_gc_plain;  // (LARECOMP_GC_PLAIN=1: the game's own ways in the two walks of issue #29, runtime/hle/scene_walk.c)
 
 // rtld normally passes these to nn::init::Start: run every module's init/fini arrays.
 static void run_array(Cpu *c, uint64_t arr, uint64_t size) {
@@ -180,6 +181,12 @@ static void boot(const char *root) {
     { extern void smrpg_movie_fit_init(void); smrpg_movie_fit_init(); }  // (SMRPG: hle/movie_fit.c, before it runs)
     { extern void smrpg_field_motion_init(void); smrpg_field_motion_init(); }  // (SMRPG: hle/field_motion.c, the same)
     { extern void smrpg_camera_steps_init(void); smrpg_camera_steps_init(); }  // (SMRPG: hle/camera_steps.c, the same)
+    {   // (SMRPG: hle/scene_walk.c, issue #29: the fields walk of UnloadUnusedAssets, and LARECOMP_GC_PLAIN)
+        extern int g_gc_plain;
+        extern void smrpg_walk_init(void);
+        g_gc_plain = getenv("LARECOMP_GC_PLAIN") != NULL;
+        smrpg_walk_init();
+    }
 
     uint32_t stack_size = 0x100000;
     int prio = 44;
