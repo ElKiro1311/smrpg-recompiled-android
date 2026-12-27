@@ -183,6 +183,7 @@ chosen, before anything reads the switches.
 | `LARECOMP_LOG_LINK` | frames | Log Link's position every N frames. |
 | `LARECOMP_LOG_FLAGS` | 1 | Log event flag changes in the loaded save. |
 | `LARECOMP_LOG_INTERVAL` | 1 | Log each change of the game's present interval (its 60 / 30 fps mode). |
+| `LARECOMP_LOG_GAME_MENU` | 1 | Log `[menu] <name> f=<frame>` whenever the game enters or leaves a menu: `none`, `pause`, `shop`, `save`, `load`, `dialog`, `title` or `worldmap` (`worldmap`: the world map's minigame, `MiniGameMap`, or `Menu.MenuID.MAP`). Read in `runtime/hle/game_menu.c`. |
 | `LARECOMP_LOG_DYNRES` | 1 | Log every dynamic resolution decision, not only the steps. |
 | `LARECOMP_FNPROF` | `from:to` (frames) | Sample which game functions run between those frames, to `build/fnprof.txt`. `0:<to>` starts at process start. |
 | `LARECOMP_DEBUG_FRAME` | frame | Dump that frame's render passes to `build/pass_NNN.png` and log its draws (F9 does the same for the next frame). |
@@ -192,6 +193,7 @@ chosen, before anything reads the switches.
 | `LARECOMP_DUMP_SHADERS` | 1 | Write each program's game shader code to `build/shaders/` (Metal). |
 | `LARECOMP_SAVE_MSL` | 1 | Write translated shaders to `build/msl/` (Metal) or `build/glsl/` (Vulkan), with the source pc as comments. |
 | `LARECOMP_HLE_SKIP` | text | Turn off the host replacement of game functions whose name contains this text. |
+| `LARECOMP_GC_PLAIN` | any value | (Tests) Go back to how the game code was in the two walks over the game's memory that stop it at the end of a battle and on leaving a map: the plain translation of the garbage collector's mark loop (`tools/patches.py` `SMRPG_FAST`, translated for speed otherwise) and the game's own walk of each object's fields in `Resources.UnloadUnusedAssets`' search (`SMRPG_NATIVE`, `runtime/hle/scene_walk.c` otherwise). Both ways are in the build; `tools/test_scene_gc.py` covers them without the game. Read in `runtime/main.c`: any value set (even `0`) turns it on. |
 
 ## Rendering (shared)
 
@@ -311,6 +313,7 @@ The per-GPU default switches are explained, with the GPUs they were tested on, i
 | `LARECOMP_MINIGAME_TEST` | `<frame>:<type>,<frame>` | (Tests) at the first frame (`Time.frameCount`) create that minigame through `MiniGameController.ProcessScriptCommand(type, 0)` (350: the quiz), and updates it every frame through `cmd_update_mini_game`, as the field event's minigame loop does, until at the second frame it clears `MiniGameController.Instance`, as its end does. While the test minigame runs it also takes player control away the field event's way (`cmd_player_lock`: `FieldSystem.IsPlayerLocked = 1`, released at the end frame), so the field player cannot move and overwrite the minigame walker's transform, as in real play. Nothing else runs a minigame created from a field save, so without this the instance is created but never updated. |
 | `LARECOMP_DT_SITES` | `1` | In battle, every 10 s a `[dtsite]` line per place in the game's code that reads Unity's `deltaTime` or `unscaledDeltaTime` (its return address), inside a paced logic step or once per frame: how many reads and their average value. |
 | `LARECOMP_ANIM_WAIT_HIDDEN` | `0` | A field script's wait for a character's motion (`cmd_set_motion` with "wait") keeps waiting while that character's animator is hidden or disabled, as the game does. By default it ends there (since 0.68.2-beta, runtime/hle/field_motion.c: issue #24, the soft lock above 60 FPS the first time you talk to the Chancellor); a `[field]` line logs the first 8 waits ended that way. |
+| `LARECOMP_CAMERA_STEPS` | 0 / 1 | Field scripts' chains of camera moves as the game runs them, with a still frame at each joint (issue #29, the arrival at Bowser's castle). By default a move that another camera move follows is spread evenly over the frames the game takes for it, so the script's timing is the same (at most one frame behind over a chain when frame lengths vary); `[camera]` lines log the first 8. Read in `runtime/hle/camera_steps.c`: `0` turns it off; unset or any non-zero number leaves it on. |
 | `LARECOMP_STEP_DT` | `0` | The battle's logic steps read Unity's frame time as it is, not 1/60 s (as in the first test of the Windows port's 0.57.0), for comparison. |
 | `LARECOMP_LOG_DT` | `1` | Once a second, a `[dt]` line: Unity's `Time.deltaTime` and `unscaledDeltaTime` averaged over the frames since the previous one, against the real time per frame. |
 | `LARECOMP_SHADOW_RES` | pixels | The size of the sun's shadow map (256 to 8192), whatever the "Shadow resolution" setting says; a `[shadow]` line logs each change of the shadow settings URP reads (size, distance, cascades, soft shadows). |

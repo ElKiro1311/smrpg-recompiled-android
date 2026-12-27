@@ -131,6 +131,22 @@ tested and what is known about the game.
   back afterwards), the game thread as fast as with 0.11.0's PC-built code (2.04 against 1.97 ms a frame in a battle,
   5.98 against 5.94 in the field), the boss battle 2006 at 60 FPS, and the shadow decals on 13.3 % of the screen at
   Mario's house (before: 0). The generator on the Thor writes the same 1242 files as on the PC.
+- **Android 0.18.0-alpha** ([`CHANGELOG-ANDROID.txt`](CHANGELOG-ANDROID.txt)): RecompLauncher's save door
+  (`com.recomplauncher.savedoor.RecompSaveDoor`, GPL 3.0 and unchanged; the APK as a whole under the GPL 3.0, the
+  port's own code MIT) lets RecompLauncher, and no other app, read and write `{external}/save`, for cloud saves
+  shared with the PC; Cheats > Difficulty sets enemy HP, attack and magic attack from 50% to 300%
+  (`runtime/difficulty.h`, applied by `rt_difficulty_enemy` after the two calls to `setup_params_enemy`); Controls >
+  "Confirm in the game's menus" makes the bottom button the game's A and the right one its B in the game's own menus
+  (`runtime/hle/game_menu.c`, `runtime/hle/menu_confirm.c`); "Action commands always perfect" grades a normal attack
+  perfect again, so it spreads to the other enemies (`rt_cheat_push_button` in `runtime/hle/cheats_smrpg.c`); the
+  log names who holds the graphics memory when a submission fails or the GPU is lost, and every minute
+  (`runtime/mem_info.c`, `log_memory_owners` in `runtime/nvn/vulkan/device.c`); chained field camera moves no longer
+  stop between them (`runtime/hle/camera_steps.c`; `LARECOMP_CAMERA_STEPS=0` brings the game's moves back) and
+  leaving a map or a battle stops for less time (`runtime/hle/scene_walk.c` and the mark loop translated for speed,
+  `tools/patches.py` `SMRPG_FAST`; `LARECOMP_GC_PLAIN=1` brings the game's own way back). Updating from 0.17.2-alpha
+  rebuilds 4 pieces of the game's code (3 generated files change; the entry is always rebuilt) and reuses the other
+  1239: checked by generating version 1.0.0's code with both generators and comparing each file's SHA-256, as the
+  build cache (`runtime/build_cache.cpp`) decides.
 - Above 60 FPS: in gameplay the game is time-based (movement runs the same at 240 as at 60). Battles are not: their
   logic (BattleManager.update_common) takes one 1/60 s step per frame and at 240 FPS it ran four times faster than their
   animations and sound; since 0.46.0 the vsync ticks at 60 Hz while a battle lasts (Video > "Battles above 60 FPS",

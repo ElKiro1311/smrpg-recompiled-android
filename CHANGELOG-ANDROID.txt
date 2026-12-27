@@ -6,6 +6,43 @@ this version (tools/android/apk.sh: versionName; versionCode = x*10000 + y*100 +
 Base: the Windows port 0.48.0-beta (https://github.com/ElKiro1311/smrpg-recompiled; CHANGELOG.txt has its history up to
 there).
 
+0.18.0-alpha (2026-12-27) — Cloud saves shared with the PC, enemy stats to order, and the bottom button confirms in the game's menus
+  1. Cloud saves shared with the PC (this repository's issue #3): RecompLauncher, and no other app, can now read
+     and write the game's save folder, so the same save can go on on the phone and on the PC (for example through
+     the player's cloud). The piece that opens that door is RecompLauncher's own file, unchanged, under the
+     GPL 3.0: the APK as a whole is distributed under that license, while this port's own code stays MIT
+     (LICENSES-ANDROID.txt, inside the APK, lists both).
+  2. With "Action commands always perfect" on (Cheats tab), a normal attack is graded perfect again, so its
+     damage spreads to the other enemies as a perfect hit does (Windows 0.69.1, its issue #26). Super Jump's
+     landings, which have no perfect window, are pressed in the success window as before, so it still chains by
+     itself.
+  3. Cheats > Difficulty (Windows 0.71.0, its issue #34): "Enemy HP", "Enemy attack" and "Enemy magic attack",
+     from 50% to 300% in steps of 25 (100% is the game's own), from the next battle on. Enemy healing spells
+     follow their magic attack; fixed damage stays the same. Thirteen enemies whose fights read fixed HP numbers
+     never go below the game's own HP, and one stops at 3999.
+  4. Controls > "Confirm in the game's menus" (Windows 0.71.0, its issue #28): on "As on the controller", the
+     bottom button is the game's A and the right one its B in the pause menu, the shops, the save and load
+     screens, the title, the world map and the questions with a choice. It goes by the button's place, so if you
+     already have A at the bottom it stays there. Nothing changes on the field or in battle, with a Nintendo
+     controller, or with the option on "As in the game" (the default).
+  5. The log says who holds the graphics memory (Windows 0.71.1, its issue #37): when a submission fails or the
+     GPU is lost, and once a minute while playing, lasrecomp.log adds who holds what (the textures and how much
+     of them could be evicted, the GPU-drawn and HD textures and the upload ring, and the settings that cost the
+     most). This does not fix the game closing when it runs out of graphics memory: it leaves in the log who was
+     holding it, so the cause can be looked for.
+  6. The field camera no longer stops between moves (Windows 0.71.0, its issue #29): in a chain of short camera
+     moves in a scene script, a move that another one follows is spread over the frames the game takes for it,
+     so the camera moves on every frame and the scene lasts the same (at most a frame longer over a chain when
+     frame lengths vary). A move nothing follows is left as it was. LARECOMP_CAMERA_STEPS=0 (env.txt) brings the
+     game's moves back.
+  7. A shorter stop when leaving a map or a battle (Windows 0.71.0, its issue #29): the memory cleanup the game
+     runs there, with everything stopped, takes less time now — the fields of each class are worked out once
+     instead of for every object, and the garbage collector's mark loop keeps its registers in locals instead of
+     in the game's memory. Nothing is skipped: the same objects are found and marked. LARECOMP_GC_PLAIN=1
+     (env.txt) brings the game's own way back in both walks.
+  8. Updating from 0.17.2-alpha builds the game's code again in 4 pieces (the other 1239 are reused); saves and
+     settings stay.
+
 0.17.2-alpha (2026-12-17) — The Equip menu's list of weapons and armour shows whole again
   1. A player's report, seen on the AYN Thor: in the Equip menu the list of items to choose from came out broken (only
      squares and half-cut rows, different every frame, or nothing at all), while the stats beside it changed as they

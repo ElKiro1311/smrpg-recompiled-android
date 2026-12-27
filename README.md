@@ -24,7 +24,9 @@ Vulkan 1.3**; other GPUs are untested. No PC is needed: the app builds the game'
 
 What it has: internal resolutions from 720p up, Snapdragon GSR 1 and GSR 2 and AMD FSR 1 upscaling, Lossless Scaling
 frame generation (with **your** copy of it), sharper shadows, battles above 60 FPS (experimental), HD textures, button
-remapping, background pause, and menus in English and Spanish. What changed in each version: [`CHANGELOG-ANDROID.txt`](CHANGELOG-ANDROID.txt).
+remapping, enemy HP, attack and magic attack set from 50% to 300% (Cheats > Difficulty), confirming with the bottom
+button in the game's own menus (Controls > "Confirm in the game's menus"), cloud saves shared with the PC through
+RecompLauncher, background pause, and menus in English and Spanish. What changed in each version: [`CHANGELOG-ANDROID.txt`](CHANGELOG-ANDROID.txt).
 
 ## Touch controls
 

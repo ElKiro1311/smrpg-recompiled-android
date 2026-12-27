@@ -15,6 +15,7 @@
 Settings g_settings;
 static uint64_t tick;
 uint64_t renderer_present_count(void) { return ++tick; }  // (a new frame per call: note logs once, not per frame)
+bool rt_battle_vsync_60(void) { return true; }  // (hle/battle_rate.c; only rt_difficulty_enemy asks, and this test does not call it)
 int rt_cheat_push_button(Cpu *c);
 
 static void put_frame(uint8_t *obj, size_t off, int v) {
