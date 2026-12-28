@@ -6,6 +6,18 @@ this version (tools/android/apk.sh: versionName; versionCode = x*10000 + y*100 +
 Base: the Windows port 0.48.0-beta (https://github.com/ElKiro1311/smrpg-recompiled; CHANGELOG.txt has its history up to
 there).
 
+0.18.1-alpha (2026-12-28) — The bottom button also advances the text boxes that have no choice
+  1. With Controls > "Confirm in the game's menus" on "As on the controller", the bottom button now also
+     advances text boxes without a choice while they wait for a press (Windows 0.71.2, its issue #28): until now
+     only the menus and the questions with a choice took it, so a plain text box still needed the right button.
+     Text that is still being written, the field, battles and battle tutorials don't change, and neither does the
+     option on "As in the game" (the default).
+  2. A text box that the game closes by itself, without a press (the matching minigame does that), does not
+     count as waiting for one, so the two buttons don't stay swapped after it (Windows 0.71.3, its issue #28).
+     Not seen in the game itself; covered by tools/test_menu_confirm.sh.
+  3. Updating from 0.18.0-alpha builds nothing again: only the program changes, no game code and no shaders;
+     saves and settings stay.
+
 0.18.0-alpha (2026-12-27) — Cloud saves shared with the PC, enemy stats to order, and the bottom button confirms in the game's menus
   1. Cloud saves shared with the PC (this repository's issue #3): RecompLauncher, and no other app, can now read
      and write the game's save folder, so the same save can go on on the phone and on the PC (for example through

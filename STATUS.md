@@ -147,6 +147,12 @@ tested and what is known about the game.
   rebuilds 4 pieces of the game's code (3 generated files change; the entry is always rebuilt) and reuses the other
   1239: checked by generating version 1.0.0's code with both generators and comparing each file's SHA-256, as the
   build cache (`runtime/build_cache.cpp`) decides.
+- **Android 0.18.1-alpha**: with "Confirm in the game's menus" on "As on the controller", the bottom button also
+  advances the text boxes that have no choice (Windows 0.71.2 and 0.71.3, its issue #28: `panel_active` in
+  `runtime/hle/game_menu.c`). Seen on the Thor: such a box advances with the bottom button and a question with a
+  choice takes it, the bottom button still jumps on the field, and with "As in the game" the bottom button does not
+  advance a box and the right one does. Shops, the title and the world map not seen. Updating from 0.18.0-alpha builds
+  nothing again (same `gen.zip` contents).
 - Above 60 FPS: in gameplay the game is time-based (movement runs the same at 240 as at 60). Battles are not: their
   logic (BattleManager.update_common) takes one 1/60 s step per frame and at 240 FPS it ran four times faster than their
   animations and sound; since 0.46.0 the vsync ticks at 60 Hz while a battle lasts (Video > "Battles above 60 FPS",
